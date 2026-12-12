@@ -1792,15 +1792,18 @@
     throw lastErr || new Error('AI 응답을 가져오지 못했습니다.');
   }
 
-  function renderAdviceResult(result, noticeMsg = '') {
+  function renderAdviceResult(result, noticeMsg = '', isFromSaved = false) {
     const body = document.getElementById('adviceModalBody');
-    const bannerHtml = result.isAi
-      ? ''
-      : `<div class="advice-banner">${
-          noticeMsg
-            ? escapeHtml(noticeMsg)
-            : '현재 기본 글쓰기 분석 모드입니다. 아래 <b>API 키 설정</b>에서 무료 Gemini 키를 연결하면 AI가 내 글의 문맥을 읽고 맞춤 문장 다듬기까지 제안해 줍니다.'
-        }</div>`;
+    let bannerHtml = '';
+    if (!result.isAi) {
+      bannerHtml = `<div class="advice-banner">${
+        noticeMsg
+          ? escapeHtml(noticeMsg)
+          : '현재 기본 글쓰기 분석 모드입니다. 아래 <b>API 키 설정</b>에서 무료 Gemini 키를 연결하면 AI가 내 글의 문맥을 읽고 맞춤 문장 다듬기까지 제안해 줍니다.'
+      }</div>`;
+    } else if (isFromSaved && result.savedAt) {
+      bannerHtml = `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)}) · 새로 받으려면 아래 <b>다시 조언 받기</b>를 누르세요.</div>`;
+    }
 
     body.innerHTML = `
       ${bannerHtml}
@@ -1837,6 +1840,7 @@
     } catch {}
     if (entries[dateKey]) {
       entries[dateKey].advice = payload;
+      entries[dateKey].updatedAt = Date.now();
       saveEntriesLocal();
       scheduleFirebaseSync([dateKey]);
     }
@@ -1860,7 +1864,7 @@
 
     // 이미 오늘 받은 조언이 있으면 그대로 표시 (단, 이전에 기본 분석만 받았는데 지금 AI 키가 연결된 경우는 AI로 업그레이드)
     if (saved && (saved.isAi || !apiKey)) {
-      renderAdviceResult(saved);
+      renderAdviceResult(saved, '', true);
       return;
     }
 
