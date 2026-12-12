@@ -1536,11 +1536,43 @@
     });
   }
 
+  // ---------------- 키보드 표시 감지 (글쓰기 집중 모드) ----------------
+  function setupKeyboardMode() {
+    const todayInput = document.getElementById('todayAnswerInput');
+    let baseHeight = window.innerHeight;
+    let blurTimer = null;
+
+    const updateKbState = () => {
+      const currH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      if (currH > baseHeight) baseHeight = currH;
+      const heightShrank = baseHeight - currH > 120;
+      const todayFocused = document.activeElement === todayInput;
+      document.body.classList.toggle('kb-open', todayFocused || heightShrank);
+    };
+
+    if (todayInput) {
+      todayInput.addEventListener('focus', () => {
+        clearTimeout(blurTimer);
+        document.body.classList.add('kb-open');
+      });
+      todayInput.addEventListener('blur', () => {
+        clearTimeout(blurTimer);
+        blurTimer = setTimeout(updateKbState, 120);
+      });
+    }
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateKbState);
+    }
+    window.addEventListener('resize', updateKbState);
+  }
+
   // ---------------- 초기화 ----------------
   function init() {
     applySettingsToDOM();
     bindEvents();
     setupSwipeGestures();
+    setupKeyboardMode();
     renderTodayTab();
     updateStats();
     initFirebase();
