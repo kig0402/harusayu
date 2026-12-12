@@ -1,0 +1,1400 @@
+(() => {
+  'use strict';
+
+  const STORAGE_ENTRIES_KEY = 'harusayu-entries-v1';
+  const STORAGE_SETTINGS_KEY = 'harusayu-settings-v1';
+  const STORAGE_TODAY_Q_KEY = 'harusayu-today-q-v1';
+  const FB_PENDING_KEY = 'harusayu-fb-pending-v1';
+
+  const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
+  const WEEKDAYS_FULL_KO = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+  const SUBVIEWS = ['list', 'calendar', 'memory'];
+
+  // ---------------- 유틸리티 ----------------
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function toDateKey(date) {
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  }
+
+  function parseDateKey(key) {
+    const [y, m, d] = String(key).split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+  }
+
+  function formatFullDateKo(dateKey) {
+    const d = parseDateKey(dateKey);
+    return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
+  }
+
+  function formatTimeKo(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  // ---------------- 상태 ----------------
+  let entries = loadJSON(STORAGE_ENTRIES_KEY, {});
+  let settings = Object.assign(
+    { theme: 'light', fontSize: 'md', updatedAt: 0 },
+    loadJSON(STORAGE_SETTINGS_KEY, {})
+  );
+
+  let activeTab = 'today';
+  let activeSubview = 'list';
+  let calYear = new Date().getFullYear();
+  let calMonth = new Date().getMonth();
+  let selectedCalDateKey = toDateKey(new Date());
+
+  // 추억 뷰에서 보고 있는 월/일 (기본 오늘)
+  let memoryRefDate = new Date();
+
+  // 현재 상세 모달에서 편집 중인 날짜 키
+  let modalEditingDateKey = null;
+
+  // 오늘의 질문 상태
+  let todayQuestion = resolveTodayQuestion();
+
+  function loadJSON(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveEntriesLocal() {
+    try {
+      localStorage.setItem(STORAGE_ENTRIES_KEY, JSON.stringify(entries));
+    } catch (e) {
+      console.error('Local save failed:', e);
+    }
+  }
+
+  function saveSettingsLocal() {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
+    } catch {}
+  }
+
+  // ---------------- 질문 선택 로직 ----------------
+  function getQuestionsPool() {
+    return Array.isArray(window.HARU_QUESTIONS) && window.HARU_QUESTIONS.length
+      ? window.HARU_QUESTIONS
+      : [{ id: 'q001', category: '사유', text: '오늘 내가 얻은 작은 발견은 무엇인가요?' }];
+  }
+
+  function hashString(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h);
+  }
+
+  function getDeterministicQuestionForDate(dateKey) {
+    const pool = getQuestionsPool();
+    const idx = hashString(dateKey) % pool.length;
+    return pool[idx];
+  }
+
+  function resolveTodayQuestion() {
+    const todayKey = toDateKey(new Date());
+    // 이미 오늘 기록이 저장되어 있으면 그 질문을 우선 사용
+    if (entries[todayKey] && entries[todayKey].questionText) {
+      return {
+        id: entries[todayKey].questionId || 'custom',
+        category: entries[todayKey].category || '사유',
+        text: entries[todayKey].questionText
+      };
+    }
+    // 오늘 날짜로 셔플해둔 질문이 있으면 사용
+    const saved = loadJSON(STORAGE_TODAY_Q_KEY, null);
+    if (saved && saved.date === todayKey && saved.text) {
+      return {
+        id: saved.id || 'q',
+        category: saved.category || '사유',
+        text: saved.text
+      };
+    }
+    // 기본 날짜 시드 랜덤 질문
+    const q = getDeterministicQuestionForDate(todayKey);
+    saveTodayQuestionState(todayKey, q);
+    return q;
+  }
+
+  function saveTodayQuestionState(dateKey, q) {
+    try {
+      localStorage.setItem(
+        STORAGE_TODAY_Q_KEY,
+        JSON.stringify({ date: dateKey, id: q.id, category: q.category, text: q.text })
+      );
+    } catch {}
+  }
+
+  function shuffleTodayQuestion() {
+    const pool = getQuestionsPool();
+    const todayKey = toDateKey(new Date());
+    const candidates = pool.filter((q) => q.text !== todayQuestion.text);
+    const next = candidates.length
+      ? candidates[Math.floor(Math.random() * candidates.length)]
+      : pool[0];
+
+    todayQuestion = { ...next };
+    saveTodayQuestionState(todayKey, todayQuestion);
+
+    // 이미 오늘 작성한 글이 있다면 질문도 함께 업데이트
+    if (entries[todayKey]) {
+      entries[todayKey].questionId = todayQuestion.id;
+      entries[todayKey].questionText = todayQuestion.text;
+      entries[todayKey].category = todayQuestion.category;
+      entries[todayKey].updatedAt = Date.now();
+      saveEntriesLocal();
+      scheduleFirebaseSync([todayKey]);
+    }
+
+    renderTodayTab();
+    showToast('새로운 질문을 가져왔어요.');
+  }
+
+  // ---------------- 오늘 탭 렌더링 & 저장 ----------------
+  let autosaveTimer = null;
+
+  function renderTodayTab() {
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const existing = entries[todayKey];
+
+    document.getElementById('todayDateLabel').textContent = formatFullDateKo(todayKey);
+    document.getElementById('todayWeekdayLabel').textContent = WEEKDAYS_FULL_KO[now.getDay()];
+
+    if (existing && existing.questionText) {
+      todayQuestion = {
+        id: existing.questionId || 'custom',
+        category: existing.category || '사유',
+        text: existing.questionText
+      };
+    }
+
+    document.getElementById('questionCategoryBadge').textContent = todayQuestion.category || '사유';
+    document.getElementById('todayQuestionText').textContent = todayQuestion.text;
+
+    const textarea = document.getElementById('todayAnswerInput');
+    const answerText = existing ? existing.answer || '' : '';
+    if (textarea.value !== answerText && document.activeElement !== textarea) {
+      textarea.value = answerText;
+    }
+
+    updateTodayCharCount(textarea.value);
+    document.getElementById('btnClearToday').classList.toggle('hidden', !textarea.value.trim());
+
+    const statusEl = document.getElementById('todaySaveStatus');
+    if (existing && existing.updatedAt) {
+      statusEl.textContent = `${formatTimeKo(existing.updatedAt)} 저장됨`;
+      statusEl.classList.add('saved');
+    } else {
+      statusEl.textContent = '작성 시작하기';
+      statusEl.classList.remove('saved');
+    }
+
+    // 과거 같은 날짜(MM-DD)에 기록이 있는지 확인 (5년 일기장 티저)
+    const pastMemories = getMemoriesForMonthDay(now.getMonth() + 1, now.getDate()).filter(
+      (item) => item.year < now.getFullYear()
+    );
+    const banner = document.getElementById('todayMemoryBanner');
+    if (pastMemories.length > 0) {
+      const oldestOrRecent = pastMemories[0];
+      const diff = now.getFullYear() - oldestOrRecent.year;
+      document.getElementById('todayMemoryBannerText').textContent =
+        `${diff}년 전 오늘(${oldestOrRecent.year}년)에 남긴 사유가 있어요`;
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
+  function updateTodayCharCount(text) {
+    document.getElementById('todayCharCount').textContent = String((text || '').length);
+  }
+
+  function saveTodayAnswer(showFeedback = false) {
+    const todayKey = toDateKey(new Date());
+    const textarea = document.getElementById('todayAnswerInput');
+    const text = textarea.value;
+    const trimmed = text.trim();
+
+    if (!trimmed) {
+      if (entries[todayKey]) {
+        delete entries[todayKey];
+        saveEntriesLocal();
+        scheduleFirebaseSync([todayKey], true);
+      }
+      document.getElementById('todaySaveStatus').textContent = '작성 시작하기';
+      document.getElementById('todaySaveStatus').classList.remove('saved');
+      document.getElementById('btnClearToday').classList.add('hidden');
+      if (showFeedback) showToast('오늘의 기록을 비웠어요.');
+      updateStats();
+      return;
+    }
+
+    const nowTs = Date.now();
+    const prev = entries[todayKey];
+    entries[todayKey] = {
+      date: todayKey,
+      questionId: todayQuestion.id || 'q',
+      questionText: todayQuestion.text,
+      category: todayQuestion.category || '사유',
+      answer: text,
+      createdAt: prev?.createdAt || nowTs,
+      updatedAt: nowTs
+    };
+
+    saveEntriesLocal();
+    scheduleFirebaseSync([todayKey]);
+
+    const statusEl = document.getElementById('todaySaveStatus');
+    statusEl.textContent = `${formatTimeKo(nowTs)} 저장됨`;
+    statusEl.classList.add('saved');
+    document.getElementById('btnClearToday').classList.remove('hidden');
+    updateStats();
+
+    if (showFeedback) {
+      showToast('오늘의 사유를 저장했어요.');
+    }
+  }
+
+  // ---------------- 탭 & 서브뷰 전환 ----------------
+  function switchTab(tabName) {
+    activeTab = tabName;
+    document.querySelectorAll('.tab-panel').forEach((el) => el.classList.remove('active'));
+    document.querySelectorAll('.bottom-nav-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+
+    if (tabName === 'today') {
+      document.getElementById('tabToday').classList.add('active');
+      renderTodayTab();
+    } else if (tabName === 'records') {
+      document.getElementById('tabRecords').classList.add('active');
+      renderActiveSubview();
+    } else if (tabName === 'settings') {
+      document.getElementById('tabSettings').classList.add('active');
+      updateStats();
+      updateFirebaseUI();
+    }
+  }
+
+  function switchSubview(subviewName) {
+    if (!SUBVIEWS.includes(subviewName)) return;
+    activeSubview = subviewName;
+    document.querySelectorAll('.subnav-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.subview === subviewName);
+    });
+    document.querySelectorAll('.subview-panel').forEach((p) => p.classList.remove('active'));
+    if (subviewName === 'list') document.getElementById('subviewList').classList.add('active');
+    if (subviewName === 'calendar') document.getElementById('subviewCalendar').classList.add('active');
+    if (subviewName === 'memory') document.getElementById('subviewMemory').classList.add('active');
+    renderActiveSubview();
+  }
+
+  function renderActiveSubview() {
+    if (activeSubview === 'list') renderListView();
+    else if (activeSubview === 'calendar') renderCalendarView();
+    else if (activeSubview === 'memory') renderMemoryView();
+  }
+
+  // ---------------- 기록 1: 목록 뷰 (Day One 스타일) ----------------
+  function getSortedEntries() {
+    return Object.values(entries)
+      .filter((e) => e && e.date && (e.answer || '').trim().length > 0)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
+  function renderListView() {
+    const container = document.getElementById('listEntriesContainer');
+    const list = getSortedEntries();
+
+    if (list.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon">✍️</div>
+          <p class="empty-state-title">아직 남긴 사유가 없어요</p>
+          <p class="empty-state-desc">‘오늘’ 탭에서 가벼운 질문 하나에<br/>짧은 생각을 적어보세요.</p>
+        </div>
+      `;
+      return;
+    }
+
+    // 월별 그룹핑
+    const groups = new Map();
+    list.forEach((item) => {
+      const [y, m] = item.date.split('-');
+      const ymKey = `${y}년 ${Number(m)}월`;
+      if (!groups.has(ymKey)) groups.set(ymKey, []);
+      groups.get(ymKey).push(item);
+    });
+
+    let html = '';
+    groups.forEach((items, ymLabel) => {
+      html += `<h2 class="month-group-title">${escapeHtml(ymLabel)}</h2><div class="entry-list">`;
+      items.forEach((item) => {
+        const d = parseDateKey(item.date);
+        const weekday = WEEKDAYS_KO[d.getDay()];
+        const dayStr = pad2(d.getDate());
+        const timeStr = formatTimeKo(item.updatedAt || item.createdAt);
+        const charLen = (item.answer || '').trim().length;
+        html += `
+          <article class="entry-card" data-date="${escapeHtml(item.date)}">
+            <div class="entry-date-badge">
+              <span class="badge-weekday">${weekday}</span>
+              <span class="badge-day">${dayStr}</span>
+            </div>
+            <div class="entry-card-content">
+              <p class="entry-card-question">${escapeHtml(item.questionText || '')}</p>
+              <p class="entry-card-answer">${escapeHtml(item.answer || '')}</p>
+              <div class="entry-card-meta">${timeStr ? timeStr + ' · ' : ''}${charLen}자 · ${escapeHtml(item.category || '사유')}</div>
+            </div>
+          </article>
+        `;
+      });
+      html += '</div>';
+    });
+
+    container.innerHTML = html;
+    container.querySelectorAll('.entry-card').forEach((card) => {
+      card.addEventListener('click', () => openEntryModal(card.dataset.date));
+    });
+  }
+
+  // ---------------- 기록 2: 캘린더 뷰 ----------------
+  function renderCalendarView() {
+    document.getElementById('calMonthTitle').textContent = `${calYear}년 ${calMonth + 1}월`;
+    const grid = document.getElementById('calendarGrid');
+    const firstDay = new Date(calYear, calMonth, 1).getDay();
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const todayKey = toDateKey(new Date());
+
+    let html = '';
+    for (let i = 0; i < firstDay; i++) {
+      html += '<div class="cal-cell empty"></div>';
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const key = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
+      const hasEntry = Boolean(entries[key] && (entries[key].answer || '').trim());
+      const isToday = key === todayKey;
+      const isSelected = key === selectedCalDateKey;
+
+      const classes = ['cal-cell'];
+      if (hasEntry) classes.push('has-entry');
+      if (isToday) classes.push('is-today');
+      if (isSelected) classes.push('is-selected');
+
+      html += `<button type="button" class="${classes.join(' ')}" data-date="${key}">${day}</button>`;
+    }
+
+    grid.innerHTML = html;
+    grid.querySelectorAll('.cal-cell[data-date]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCalDateKey = btn.dataset.date;
+        renderCalendarView();
+      });
+    });
+
+    renderCalendarDayDetail(selectedCalDateKey);
+  }
+
+  function renderCalendarDayDetail(dateKey) {
+    const box = document.getElementById('calendarDayDetail');
+    const entry = entries[dateKey];
+    const d = parseDateKey(dateKey);
+    const label = `${formatFullDateKo(dateKey)} (${WEEKDAYS_KO[d.getDay()]})`;
+
+    if (entry && (entry.answer || '').trim()) {
+      box.innerHTML = `
+        <div class="cal-detail-header">
+          <span class="cal-detail-date">${escapeHtml(label)}</span>
+          <button type="button" class="btn-text-subtle" id="btnCalEditEntry">수정</button>
+        </div>
+        <p class="cal-detail-question">“${escapeHtml(entry.questionText || '')}”</p>
+        <p class="cal-detail-answer">${escapeHtml(entry.answer)}</p>
+      `;
+      document.getElementById('btnCalEditEntry').addEventListener('click', () => openEntryModal(dateKey));
+    } else {
+      box.innerHTML = `
+        <div class="cal-detail-header">
+          <span class="cal-detail-date">${escapeHtml(label)}</span>
+        </div>
+        <div class="cal-detail-empty">
+          <p style="margin: 0 0 10px;">이 날은 남겨진 사유가 없어요.</p>
+          <button type="button" class="btn-ghost-sm" id="btnCalAddEntry">이 날의 생각 적기</button>
+        </div>
+      `;
+      document.getElementById('btnCalAddEntry').addEventListener('click', () => openEntryModal(dateKey));
+    }
+  }
+
+  // ---------------- 기록 3: 추억 뷰 (5년 일기장) ----------------
+  function getMemoriesForMonthDay(month, day) {
+    const suffix = `-${pad2(month)}-${pad2(day)}`;
+    return Object.values(entries)
+      .filter((e) => e && e.date && e.date.endsWith(suffix) && (e.answer || '').trim())
+      .map((e) => ({
+        ...e,
+        year: Number(e.date.slice(0, 4))
+      }))
+      .sort((a, b) => b.year - a.year); // 올해 -> 과거 년도 순
+  }
+
+  function renderMemoryView() {
+    const m = memoryRefDate.getMonth() + 1;
+    const d = memoryRefDate.getDate();
+    document.getElementById('memDateTitle').textContent = `${m}월 ${d}일`;
+
+    const container = document.getElementById('memoryTimelineContainer');
+    const memories = getMemoriesForMonthDay(m, d);
+    const currentYear = new Date().getFullYear();
+
+    if (memories.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon">🕰️</div>
+          <p class="empty-state-title">${m}월 ${d}일의 기록이 아직 없어요</p>
+          <p class="empty-state-desc">좌우로 스와이프해 다른 날짜의 추억을 보거나,<br/>오늘의 생각을 남기면 내년 이맘때 다시 만날 수 있어요.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = memories
+      .map((item) => {
+        const diff = currentYear - item.year;
+        const agoText = diff === 0 ? '올해' : diff > 0 ? `${diff}년 전 오늘` : `${Math.abs(diff)}년 후`;
+        return `
+          <article class="memory-year-card" data-date="${escapeHtml(item.date)}">
+            <div class="memory-year-top">
+              <span class="memory-year-badge">${item.year}년</span>
+              <span class="memory-years-ago">${agoText}</span>
+            </div>
+            <p class="memory-question">Q. ${escapeHtml(item.questionText || '')}</p>
+            <p class="memory-answer">${escapeHtml(item.answer)}</p>
+          </article>
+        `;
+      })
+      .join('');
+
+    container.querySelectorAll('.memory-year-card').forEach((card) => {
+      card.addEventListener('click', () => openEntryModal(card.dataset.date));
+    });
+  }
+
+  function shiftMemoryDate(deltaDays) {
+    memoryRefDate = new Date(
+      memoryRefDate.getFullYear(),
+      memoryRefDate.getMonth(),
+      memoryRefDate.getDate() + deltaDays
+    );
+    renderMemoryView();
+  }
+
+  // ---------------- 스와이프 제스처 ----------------
+  function setupSwipeGestures() {
+    const subNav = document.getElementById('recordsSubNav');
+    const swipeArea = document.getElementById('recordsSwipeArea');
+    const memContainer = document.getElementById('subviewMemory');
+
+    function attachHorizontalSwipe(el, onLeftSwipe, onRightSwipe, stopProp = false) {
+      let startX = 0;
+      let startY = 0;
+      let tracking = false;
+
+      el.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        },
+        { passive: true }
+      );
+
+      el.addEventListener(
+        'touchend',
+        (e) => {
+          if (!tracking || e.changedTouches.length !== 1) return;
+          tracking = false;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+          if (stopProp) e.stopPropagation();
+          if (dx < 0) onLeftSwipe();
+          else onRightSwipe();
+        },
+        { passive: true }
+      );
+    }
+
+    // 추억 뷰 내부 타임라인/날짜 영역 좌우 스와이프: 날짜 이동
+    // (사용자 요청: 좌로 한 번 스와이프하면 작년/역대의 어제 일자 기록 보여지듯)
+    attachHorizontalSwipe(
+      memContainer,
+      () => shiftMemoryDate(-1), // 왼쪽 스와이프 -> 어제
+      () => shiftMemoryDate(1),  // 오른쪽 스와이프 -> 내일
+      true
+    );
+
+    // 기록 뷰 전체(목록 <-> 캘린더 <-> 추억) 좌우 스와이프 전환
+    attachHorizontalSwipe(
+      swipeArea,
+      () => {
+        const idx = SUBVIEWS.indexOf(activeSubview);
+        if (idx < SUBVIEWS.length - 1) switchSubview(SUBVIEWS[idx + 1]);
+      },
+      () => {
+        const idx = SUBVIEWS.indexOf(activeSubview);
+        if (idx > 0) switchSubview(SUBVIEWS[idx - 1]);
+      }
+    );
+
+    // 상단 서브네비게이션 바 위에서도 뷰 전환 스와이프 지원
+    attachHorizontalSwipe(
+      subNav,
+      () => {
+        const idx = SUBVIEWS.indexOf(activeSubview);
+        if (idx < SUBVIEWS.length - 1) switchSubview(SUBVIEWS[idx + 1]);
+      },
+      () => {
+        const idx = SUBVIEWS.indexOf(activeSubview);
+        if (idx > 0) switchSubview(SUBVIEWS[idx - 1]);
+      }
+    );
+  }
+
+  // ---------------- 모달: 기록 상세 / 편집 ----------------
+  function openEntryModal(dateKey) {
+    modalEditingDateKey = dateKey;
+    const entry = entries[dateKey];
+    const d = parseDateKey(dateKey);
+
+    document.getElementById('entryModalDate').textContent = `${formatFullDateKo(dateKey)} (${WEEKDAYS_KO[d.getDay()]})`;
+
+    const defaultQ = getDeterministicQuestionForDate(dateKey);
+    document.getElementById('entryModalCategory').textContent = entry?.category || defaultQ.category || '사유';
+    document.getElementById('entryModalQuestionInput').value = entry?.questionText || defaultQ.text;
+    document.getElementById('entryModalAnswerInput').value = entry?.answer || '';
+    document.getElementById('btnDeleteEntry').classList.toggle('hidden', !entry);
+
+    updateEntryModalMeta();
+    document.getElementById('entryModal').classList.remove('hidden');
+  }
+
+  function updateEntryModalMeta() {
+    const val = document.getElementById('entryModalAnswerInput').value;
+    document.getElementById('entryModalMeta').textContent = `${val.length}자`;
+  }
+
+  function closeEntryModal() {
+    document.getElementById('entryModal').classList.add('hidden');
+    modalEditingDateKey = null;
+  }
+
+  function saveEntryModal() {
+    if (!modalEditingDateKey) return;
+    const qText = document.getElementById('entryModalQuestionInput').value.trim() || '오늘의 사유';
+    const aText = document.getElementById('entryModalAnswerInput').value;
+    const prev = entries[modalEditingDateKey];
+
+    if (!aText.trim()) {
+      delete entries[modalEditingDateKey];
+      saveEntriesLocal();
+      scheduleFirebaseSync([modalEditingDateKey], true);
+      showToast('빈 기록을 삭제했어요.');
+    } else {
+      const nowTs = Date.now();
+      entries[modalEditingDateKey] = {
+        date: modalEditingDateKey,
+        questionId: prev?.questionId || 'custom',
+        questionText: qText,
+        category: document.getElementById('entryModalCategory').textContent || '사유',
+        answer: aText,
+        createdAt: prev?.createdAt || nowTs,
+        updatedAt: nowTs
+      };
+      saveEntriesLocal();
+      scheduleFirebaseSync([modalEditingDateKey]);
+      showToast('기록을 저장했어요.');
+    }
+
+    if (modalEditingDateKey === toDateKey(new Date())) {
+      renderTodayTab();
+    }
+    if (activeTab === 'records') {
+      renderActiveSubview();
+    }
+    updateStats();
+    closeEntryModal();
+  }
+
+  function deleteEntryModal() {
+    if (!modalEditingDateKey || !entries[modalEditingDateKey]) return;
+    if (!confirm('이 날의 기록을 정말 삭제할까요?')) return;
+    const targetKey = modalEditingDateKey;
+    delete entries[targetKey];
+    saveEntriesLocal();
+    scheduleFirebaseSync([targetKey], true);
+
+    if (targetKey === toDateKey(new Date())) renderTodayTab();
+    if (activeTab === 'records') renderActiveSubview();
+    updateStats();
+    closeEntryModal();
+    showToast('기록을 삭제했어요.');
+  }
+
+  // ---------------- 검색 모달 ----------------
+  function openSearchModal() {
+    document.getElementById('searchModal').classList.remove('hidden');
+    const input = document.getElementById('searchInput');
+    input.value = '';
+    document.getElementById('btnSearchClear').classList.add('hidden');
+    renderSearchResults('');
+    setTimeout(() => input.focus(), 60);
+  }
+
+  function renderSearchResults(query) {
+    const container = document.getElementById('searchResultsContainer');
+    const q = query.trim().toLowerCase();
+    const all = getSortedEntries();
+
+    const filtered = q
+      ? all.filter(
+          (e) =>
+            (e.questionText || '').toLowerCase().includes(q) ||
+            (e.answer || '').toLowerCase().includes(q) ||
+            (e.date || '').includes(q) ||
+            (e.category || '').toLowerCase().includes(q)
+        )
+      : all.slice(0, 20);
+
+    if (filtered.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon">🔍</div>
+          <p class="empty-state-title">검색 결과가 없어요</p>
+          <p class="empty-state-desc">다른 단어나 연도(예: 2025)로 검색해 보세요.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = filtered
+      .map((item) => {
+        const d = parseDateKey(item.date);
+        return `
+          <article class="entry-card" data-date="${escapeHtml(item.date)}">
+            <div class="entry-date-badge">
+              <span class="badge-weekday">${WEEKDAYS_KO[d.getDay()]}</span>
+              <span class="badge-day">${pad2(d.getDate())}</span>
+            </div>
+            <div class="entry-card-content">
+              <p class="entry-card-question">${escapeHtml(item.date)} · ${escapeHtml(item.questionText || '')}</p>
+              <p class="entry-card-answer">${escapeHtml(item.answer || '')}</p>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    container.querySelectorAll('.entry-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        document.getElementById('searchModal').classList.add('hidden');
+        openEntryModal(card.dataset.date);
+      });
+    });
+  }
+
+  // ---------------- 통계 & 테마 설정 ----------------
+  function updateStats() {
+    const list = getSortedEntries();
+    const totalDays = list.length;
+    const totalChars = list.reduce((sum, e) => sum + (e.answer || '').trim().length, 0);
+
+    // 연속 일수 계산 (오늘 또는 어제부터 거슬러 올라감)
+    let streak = 0;
+    const dateSet = new Set(list.map((e) => e.date));
+    const cursor = new Date();
+    if (!dateSet.has(toDateKey(cursor))) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (dateSet.has(toDateKey(cursor))) {
+      streak++;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    document.getElementById('statTotalDays').textContent = String(totalDays);
+    document.getElementById('statStreak').textContent = `${streak}일`;
+    document.getElementById('statTotalChars').textContent = totalChars.toLocaleString();
+  }
+
+  function applySettingsToDOM() {
+    document.documentElement.setAttribute('data-theme', settings.theme || 'light');
+    document.documentElement.setAttribute('data-font-size', settings.fontSize || 'md');
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.content =
+        settings.theme === 'dark' ? '#15202B' : settings.theme === 'sepia' ? '#7A5C38' : '#2AA8F2';
+    }
+
+    document.querySelectorAll('#themeControl button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.theme === (settings.theme || 'light'));
+    });
+    document.querySelectorAll('#fontSizeControl button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.size === (settings.fontSize || 'md'));
+    });
+  }
+
+  // ---------------- JSON 백업 / 복원 / 샘플 ----------------
+  function exportBackupJson() {
+    const payload = {
+      app: 'harusayu',
+      exportedAt: new Date().toISOString(),
+      entries,
+      settings
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `harusayu-backup-${toDateKey(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('백업 파일을 저장했어요.');
+  }
+
+  function importBackupJson(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        const importedEntries = parsed.entries || parsed;
+        if (!importedEntries || typeof importedEntries !== 'object') throw new Error('Invalid');
+        let count = 0;
+        const changedKeys = [];
+        Object.entries(importedEntries).forEach(([k, v]) => {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v.answer === 'string') {
+            if (!entries[k] || (v.updatedAt || 0) >= (entries[k].updatedAt || 0)) {
+              entries[k] = v;
+              changedKeys.push(k);
+              count++;
+            }
+          }
+        });
+        saveEntriesLocal();
+        if (changedKeys.length) scheduleFirebaseSync(changedKeys);
+        renderTodayTab();
+        if (activeTab === 'records') renderActiveSubview();
+        updateStats();
+        showToast(`${count}개의 기록을 불러왔어요.`);
+      } catch {
+        showToast('올바른 백업 파일이 아니에요.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function seedSampleMemories() {
+    const now = new Date();
+    const m = pad2(now.getMonth() + 1);
+    const d = pad2(now.getDate());
+    const y = now.getFullYear();
+
+    const yPrev1 = `${y - 1}-${m}-${d}`;
+    const yPrev2 = `${y - 2}-${m}-${d}`;
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yKey = toDateKey(yesterday);
+
+    const samples = [
+      {
+        date: yPrev1,
+        questionId: 'q001',
+        category: '관점',
+        questionText: '‘기다림’에 관하여, 나만의 생각과 관점은 무엇인가요?',
+        answer: '예전에는 기다림이 그저 시간 낭비라고 생각했는데, 요즘은 무언가가 무르익기 위해 반드시 필요한 여백 같다는 생각이 든다. 조급함을 조금 내려놓으니 풍경이 보이기 시작했다.',
+        createdAt: Date.now() - 86400000 * 365,
+        updatedAt: Date.now() - 86400000 * 365
+      },
+      {
+        date: yPrev2,
+        questionId: 'q021',
+        category: '사유',
+        questionText: '요즘 내 머릿속을 제일 자주 맴도는 단어는 무엇인가요?',
+        answer: '‘균형’. 일도 중요하지만 내 마음의 온도를 돌보는 시간도 똑같이 중요하다는 걸 올해 들어 부쩍 많이 떠올린다.',
+        createdAt: Date.now() - 86400000 * 730,
+        updatedAt: Date.now() - 86400000 * 730
+      },
+      {
+        date: yKey,
+        questionId: 'q022',
+        category: '발견',
+        questionText: '오늘 내가 얻은 작은 발견은 무엇인가요?',
+        answer: '퇴근길에 평소와 다른 골목으로 걸어봤는데, 조용한 가로등 아래 서점이 하나 있었다. 익숙한 길만 고집할 필요는 없구나.',
+        createdAt: yesterday.getTime(),
+        updatedAt: yesterday.getTime()
+      }
+    ];
+
+    const changedKeys = [];
+    samples.forEach((s) => {
+      if (!entries[s.date]) {
+        entries[s.date] = s;
+        changedKeys.push(s.date);
+      }
+    });
+
+    saveEntriesLocal();
+    if (changedKeys.length) scheduleFirebaseSync(changedKeys);
+    renderTodayTab();
+    updateStats();
+    showToast('과거 샘플 기록을 추가했어요! 추억 뷰를 확인해보세요.');
+  }
+
+  // ---------------- Firebase 클라우드 자동동기화 (하루투두와 동일 프로젝트) ----------------
+  const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyC2NldXqWXiAXWoekIJBFnNuxy6LJVm_xo',
+    authDomain: 'harutodo-bf5c7.firebaseapp.com',
+    projectId: 'harutodo-bf5c7',
+    storageBucket: 'harutodo-bf5c7.firebasestorage.app',
+    messagingSenderId: '638228683055',
+    appId: '1:638228683055:web:67a7b6f007a54d86d7e9da'
+  };
+
+  let fbApp = null;
+  let fbAuth = null;
+  let fbDb = null;
+  let fbUser = null;
+  let fbReady = false;
+  let fbSaving = false;
+  let fbUnsubs = [];
+  let fbSyncTimer = null;
+  let fbLastStatus = '';
+  let pendingUpsertKeys = new Set();
+  let pendingDeleteKeys = new Set();
+
+  function fbUserRef() {
+    if (!fbDb || !fbUser) return null;
+    return fbDb.collection('haru_users').doc(fbUser.uid);
+  }
+
+  function fbClearUnsubs() {
+    fbUnsubs.forEach((fn) => { try { fn(); } catch {} });
+    fbUnsubs = [];
+  }
+
+  function firebaseErrorMsg(err) {
+    const code = String(err?.code || '');
+    if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) {
+      return '이메일 또는 비밀번호가 올바르지 않아요.';
+    }
+    if (code.includes('email-already-in-use')) {
+      return '이미 가입된 이메일입니다. [로그인]을 눌러 주세요.';
+    }
+    if (code.includes('weak-password')) return '비밀번호는 6자 이상이어야 해요.';
+    if (code.includes('invalid-email')) return '올바른 이메일 형식을 입력해 주세요.';
+    if (code.includes('network-request-failed')) return '네트워크 연결을 확인해 주세요.';
+    return err?.message || 'Firebase 연결 중 오류가 발생했어요.';
+  }
+
+  function updateFirebaseUI(note) {
+    if (note) fbLastStatus = note;
+    const connected = Boolean(fbReady && fbUser);
+    const avatarBtn = document.getElementById('btnFirebaseAccount');
+    const avatarText = document.getElementById('headerAvatarText');
+    const syncDot = document.getElementById('headerSyncDot');
+    const settingsStatus = document.getElementById('settingsFbStatus');
+    const settingsSyncBtn = document.getElementById('btnFbSyncNowSettings');
+    const authForm = document.getElementById('fbAuthForm');
+    const loggedInView = document.getElementById('fbLoggedInView');
+    const emailText = document.getElementById('fbUserEmailText');
+    const detailText = document.getElementById('fbSyncDetailText');
+
+    if (avatarBtn) {
+      avatarBtn.classList.toggle('connected', connected);
+      avatarBtn.classList.toggle('syncing', connected && fbSaving);
+    }
+    if (avatarText) {
+      avatarText.textContent = connected && fbUser.email ? fbUser.email[0].toUpperCase() : '?';
+    }
+    if (syncDot) {
+      syncDot.classList.toggle('hidden', !connected);
+    }
+    if (settingsStatus) {
+      settingsStatus.textContent = connected
+        ? `연결됨: ${fbUser.email || ''} · ${fbLastStatus || '실시간 자동동기화 활성'}`
+        : '하루투두 계정으로 로그인하면 모든 기기에서 내 에세이가 실시간 동기화됩니다.';
+    }
+    if (settingsSyncBtn) settingsSyncBtn.classList.toggle('hidden', !connected);
+    if (authForm && loggedInView) {
+      authForm.classList.toggle('hidden', connected);
+      loggedInView.classList.toggle('hidden', !connected);
+    }
+    if (emailText && connected) emailText.textContent = fbUser.email || fbUser.uid;
+    if (detailText && connected) detailText.textContent = fbLastStatus || '실시간 자동동기화 활성';
+  }
+
+  function scheduleFirebaseSync(keys = [], isDelete = false) {
+    keys.forEach((k) => {
+      if (isDelete) {
+        pendingDeleteKeys.add(k);
+        pendingUpsertKeys.delete(k);
+      } else {
+        pendingUpsertKeys.add(k);
+        pendingDeleteKeys.delete(k);
+      }
+    });
+    try { localStorage.setItem(FB_PENDING_KEY, '1'); } catch {}
+
+    if (!fbUser || !fbReady) return;
+    clearTimeout(fbSyncTimer);
+    fbSyncTimer = setTimeout(() => flushFirebaseSync(), 500);
+  }
+
+  async function flushFirebaseSync(syncAllLocal = false) {
+    if (!fbDb || !fbUser || !fbReady) return;
+    const uRef = fbUserRef();
+    if (!uRef) return;
+
+    const entriesCol = uRef.collection('harusayu_entries');
+    const metaRef = uRef.collection('harusayu_meta').doc('state');
+
+    fbSaving = true;
+    updateFirebaseUI('클라우드 저장 중...');
+    try {
+      const upserts = syncAllLocal ? Object.keys(entries) : Array.from(pendingUpsertKeys);
+      const deletes = Array.from(pendingDeleteKeys);
+
+      const batch = fbDb.batch();
+      let ops = 0;
+
+      upserts.forEach((k) => {
+        if (entries[k]) {
+          batch.set(entriesCol.doc(k), entries[k], { merge: true });
+          ops++;
+        }
+      });
+
+      deletes.forEach((k) => {
+        batch.delete(entriesCol.doc(k));
+        ops++;
+      });
+
+      batch.set(metaRef, { settings, updatedAt: Date.now() }, { merge: true });
+      ops++;
+
+      if (ops > 0) await batch.commit();
+
+      pendingUpsertKeys.clear();
+      pendingDeleteKeys.clear();
+      try { localStorage.removeItem(FB_PENDING_KEY); } catch {}
+      updateFirebaseUI(`동기화 완료 (${formatTimeKo(Date.now())})`);
+    } catch (err) {
+      console.warn('Firebase sync error:', err);
+      updateFirebaseUI('동기화 대기 중 (오프라인)');
+    } finally {
+      fbSaving = false;
+      updateFirebaseUI();
+    }
+  }
+
+  async function pullFirebaseCloud() {
+    if (!fbDb || !fbUser) return;
+    const uRef = fbUserRef();
+    try {
+      updateFirebaseUI('클라우드 불러오는 중...');
+      const [eSnap, mDoc] = await Promise.all([
+        uRef.collection('harusayu_entries').get(),
+        uRef.collection('harusayu_meta').doc('state').get()
+      ]);
+
+      let mergedChanged = false;
+      const localOnlyKeys = [];
+
+      const cloudMap = {};
+      eSnap.forEach((doc) => {
+        const data = doc.data();
+        if (data && data.date) cloudMap[data.date] = data;
+      });
+
+      // 클라우드 -> 로컬 병합 (최신 updatedAt 우선)
+      Object.entries(cloudMap).forEach(([k, cVal]) => {
+        const lVal = entries[k];
+        if (!lVal || (cVal.updatedAt || 0) > (lVal.updatedAt || 0)) {
+          entries[k] = cVal;
+          mergedChanged = true;
+        }
+      });
+
+      // 로컬에만 있는 최신 기록 클라우드로 업로드
+      Object.entries(entries).forEach(([k, lVal]) => {
+        const cVal = cloudMap[k];
+        if (!cVal || (lVal.updatedAt || 0) > (cVal.updatedAt || 0)) {
+          localOnlyKeys.push(k);
+        }
+      });
+
+      if (mDoc.exists) {
+        const mData = mDoc.data();
+        if (mData?.settings && (mData.settings.updatedAt || 0) > (settings.updatedAt || 0)) {
+          settings = Object.assign(settings, mData.settings);
+          saveSettingsLocal();
+          applySettingsToDOM();
+        }
+      }
+
+      if (mergedChanged) {
+        saveEntriesLocal();
+        renderTodayTab();
+        if (activeTab === 'records') renderActiveSubview();
+        updateStats();
+      }
+
+      if (localOnlyKeys.length > 0 || localStorage.getItem(FB_PENDING_KEY) === '1') {
+        localOnlyKeys.forEach((k) => pendingUpsertKeys.add(k));
+        await flushFirebaseSync(false);
+      } else {
+        updateFirebaseUI(`최신 상태 (${formatTimeKo(Date.now())})`);
+      }
+    } catch (err) {
+      console.warn('Firebase pull error:', err);
+      updateFirebaseUI('불러오기 오류');
+    }
+  }
+
+  function subscribeFirebaseRealtime() {
+    fbClearUnsubs();
+    const uRef = fbUserRef();
+    if (!uRef) return;
+
+    const unsubEntries = uRef.collection('harusayu_entries').onSnapshot(
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) return;
+        let changed = false;
+        snap.docChanges().forEach((change) => {
+          const data = change.doc.data();
+          const key = change.doc.id;
+          if (change.type === 'removed') {
+            if (entries[key]) {
+              delete entries[key];
+              changed = true;
+            }
+          } else if (data && data.date) {
+            const local = entries[key];
+            if (!local || (data.updatedAt || 0) > (local.updatedAt || 0)) {
+              entries[key] = data;
+              changed = true;
+            }
+          }
+        });
+        if (changed) {
+          saveEntriesLocal();
+          renderTodayTab();
+          if (activeTab === 'records') renderActiveSubview();
+          updateStats();
+          updateFirebaseUI(`실시간 반영 (${formatTimeKo(Date.now())})`);
+        }
+      },
+      (err) => console.warn('Realtime listener error:', err)
+    );
+    fbUnsubs.push(unsubEntries);
+  }
+
+  function initFirebase(attempt = 0) {
+    if (!window.firebase || !window.firebase.auth || !window.firebase.firestore) {
+      if (attempt < 20) setTimeout(() => initFirebase(attempt + 1), 250);
+      return;
+    }
+    try {
+      fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+      fbAuth = firebase.auth();
+      fbDb = firebase.firestore();
+
+      fbAuth.onAuthStateChanged(async (user) => {
+        fbClearUnsubs();
+        if (!user) {
+          fbUser = null;
+          fbReady = false;
+          updateFirebaseUI();
+          return;
+        }
+        fbUser = user;
+        fbReady = true;
+        updateFirebaseUI('연결됨');
+        await pullFirebaseCloud();
+        subscribeFirebaseRealtime();
+      });
+    } catch (err) {
+      console.warn('Firebase init error:', err);
+    }
+  }
+
+  // ---------------- 이벤트 바인딩 ----------------
+  function bindEvents() {
+    // 하단 네비게이션
+    document.querySelectorAll('.bottom-nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // 기록 서브뷰 탭
+    document.querySelectorAll('.subnav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchSubview(btn.dataset.subview));
+    });
+
+    // 오늘 탭: 질문 교체 & 직접 쓰기
+    document.getElementById('btnShuffleQuestion').addEventListener('click', shuffleTodayQuestion);
+
+    document.getElementById('btnCustomQuestion').addEventListener('click', () => {
+      document.getElementById('customQInput').value = todayQuestion.text;
+      document.getElementById('customQModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('customQInput').focus(), 50);
+    });
+
+    document.getElementById('btnCancelCustomQ').addEventListener('click', () => {
+      document.getElementById('customQModal').classList.add('hidden');
+    });
+
+    document.getElementById('btnConfirmCustomQ').addEventListener('click', () => {
+      const val = document.getElementById('customQInput').value.trim();
+      if (!val) return;
+      const todayKey = toDateKey(new Date());
+      todayQuestion = { id: 'custom', category: '직접씀', text: val };
+      saveTodayQuestionState(todayKey, todayQuestion);
+      if (entries[todayKey]) {
+        entries[todayKey].questionId = 'custom';
+        entries[todayKey].questionText = val;
+        entries[todayKey].category = '직접씀';
+        entries[todayKey].updatedAt = Date.now();
+        saveEntriesLocal();
+        scheduleFirebaseSync([todayKey]);
+      }
+      document.getElementById('customQModal').classList.add('hidden');
+      renderTodayTab();
+      showToast('질문을 변경했어요.');
+    });
+
+    // 오늘 탭: 에디터 입력 & 저장
+    const todayInput = document.getElementById('todayAnswerInput');
+    todayInput.addEventListener('input', () => {
+      updateTodayCharCount(todayInput.value);
+      document.getElementById('btnClearToday').classList.toggle('hidden', !todayInput.value.trim());
+      document.getElementById('todaySaveStatus').textContent = '작성 중...';
+      document.getElementById('todaySaveStatus').classList.remove('saved');
+      clearTimeout(autosaveTimer);
+      autosaveTimer = setTimeout(() => saveTodayAnswer(false), 600);
+    });
+
+    document.getElementById('btnSaveToday').addEventListener('click', () => {
+      clearTimeout(autosaveTimer);
+      saveTodayAnswer(true);
+    });
+
+    document.getElementById('btnClearToday').addEventListener('click', () => {
+      if (!confirm('오늘 작성한 내용을 지울까요?')) return;
+      todayInput.value = '';
+      updateTodayCharCount('');
+      saveTodayAnswer(true);
+    });
+
+    // 오늘 탭 -> 과거 추억 티저 배너 클릭
+    document.getElementById('todayMemoryBanner').addEventListener('click', () => {
+      memoryRefDate = new Date();
+      switchTab('records');
+      switchSubview('memory');
+    });
+
+    // 캘린더 월 이동
+    document.getElementById('btnCalPrevMonth').addEventListener('click', () => {
+      calMonth--;
+      if (calMonth < 0) { calMonth = 11; calYear--; }
+      renderCalendarView();
+    });
+    document.getElementById('btnCalNextMonth').addEventListener('click', () => {
+      calMonth++;
+      if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderCalendarView();
+    });
+    document.getElementById('btnCalToday').addEventListener('click', () => {
+      const n = new Date();
+      calYear = n.getFullYear();
+      calMonth = n.getMonth();
+      selectedCalDateKey = toDateKey(n);
+      renderCalendarView();
+    });
+
+    // 추억 뷰 날짜 이동 버튼
+    document.getElementById('btnMemPrevDay').addEventListener('click', () => shiftMemoryDate(-1));
+    document.getElementById('btnMemNextDay').addEventListener('click', () => shiftMemoryDate(1));
+
+    // 기록 상세 모달
+    document.getElementById('btnCloseEntryModal').addEventListener('click', closeEntryModal);
+    document.getElementById('btnSaveEntryModal').addEventListener('click', saveEntryModal);
+    document.getElementById('btnDeleteEntry').addEventListener('click', deleteEntryModal);
+    document.getElementById('entryModalAnswerInput').addEventListener('input', updateEntryModalMeta);
+
+    // 검색 모달
+    document.getElementById('btnSearchOpen').addEventListener('click', openSearchModal);
+    document.getElementById('btnSearchClose').addEventListener('click', () => {
+      document.getElementById('searchModal').classList.add('hidden');
+    });
+    const searchInput = document.getElementById('searchInput');
+    searchInput.addEventListener('input', () => {
+      document.getElementById('btnSearchClear').classList.toggle('hidden', !searchInput.value);
+      renderSearchResults(searchInput.value);
+    });
+    document.getElementById('btnSearchClear').addEventListener('click', () => {
+      searchInput.value = '';
+      document.getElementById('btnSearchClear').classList.add('hidden');
+      renderSearchResults('');
+      searchInput.focus();
+    });
+
+    // 설정: 테마 & 폰트 크기
+    document.querySelectorAll('#themeControl button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        settings.theme = btn.dataset.theme;
+        settings.updatedAt = Date.now();
+        saveSettingsLocal();
+        applySettingsToDOM();
+        scheduleFirebaseSync([]);
+      });
+    });
+
+    document.querySelectorAll('#fontSizeControl button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        settings.fontSize = btn.dataset.size;
+        settings.updatedAt = Date.now();
+        saveSettingsLocal();
+        applySettingsToDOM();
+        scheduleFirebaseSync([]);
+      });
+    });
+
+    // 백업 / 복원 / 샘플
+    document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
+    document.getElementById('importJsonInput').addEventListener('change', (e) => {
+      importBackupJson(e.target.files?.[0]);
+      e.target.value = '';
+    });
+    document.getElementById('btnSeedSample').addEventListener('click', seedSampleMemories);
+
+    // Firebase 모달
+    const openFbModal = () => {
+      document.getElementById('fbAuthError').textContent = '';
+      updateFirebaseUI();
+      document.getElementById('fbAccountModal').classList.remove('hidden');
+    };
+    document.getElementById('btnFirebaseAccount').addEventListener('click', openFbModal);
+    document.getElementById('btnOpenFbModalSettings').addEventListener('click', openFbModal);
+    document.getElementById('btnCloseFbModal').addEventListener('click', () => {
+      document.getElementById('fbAccountModal').classList.add('hidden');
+    });
+
+    document.getElementById('btnFbLogin').addEventListener('click', async () => {
+      if (!fbAuth) return;
+      const email = document.getElementById('fbEmailInput').value.trim();
+      const pw = document.getElementById('fbPasswordInput').value;
+      const errEl = document.getElementById('fbAuthError');
+      errEl.textContent = '로그인 중...';
+      try {
+        await fbAuth.signInWithEmailAndPassword(email, pw);
+        document.getElementById('fbAccountModal').classList.add('hidden');
+        showToast('Firebase 로그인 완료! 클라우드 동기화를 시작합니다.');
+      } catch (err) {
+        errEl.textContent = firebaseErrorMsg(err);
+      }
+    });
+
+    document.getElementById('btnFbSignup').addEventListener('click', async () => {
+      if (!fbAuth) return;
+      const email = document.getElementById('fbEmailInput').value.trim();
+      const pw = document.getElementById('fbPasswordInput').value;
+      const errEl = document.getElementById('fbAuthError');
+      if (pw.length < 6) {
+        errEl.textContent = '비밀번호는 6자 이상으로 설정해 주세요.';
+        return;
+      }
+      errEl.textContent = '계정 생성 중...';
+      try {
+        await fbAuth.createUserWithEmailAndPassword(email, pw);
+        document.getElementById('fbAccountModal').classList.add('hidden');
+        showToast('계정을 생성하고 클라우드 동기화를 시작했어요!');
+      } catch (err) {
+        errEl.textContent = firebaseErrorMsg(err);
+      }
+    });
+
+    document.getElementById('btnFbLogout').addEventListener('click', async () => {
+      if (!fbAuth) return;
+      await fbAuth.signOut();
+      document.getElementById('fbAccountModal').classList.add('hidden');
+      showToast('로그아웃했어요.');
+    });
+
+    const manualSync = async () => {
+      if (!fbReady || !fbUser) return showToast('먼저 로그인해 주세요.');
+      await flushFirebaseSync(true);
+      await pullFirebaseCloud();
+      showToast('클라우드 동기화를 완료했어요.');
+    };
+    document.getElementById('btnFbSyncNowModal').addEventListener('click', manualSync);
+    document.getElementById('btnFbSyncNowSettings').addEventListener('click', manualSync);
+
+    // 모달 배경 클릭 닫기
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) backdrop.classList.add('hidden');
+      });
+    });
+  }
+
+  // ---------------- 초기화 ----------------
+  function init() {
+    applySettingsToDOM();
+    bindEvents();
+    setupSwipeGestures();
+    renderTodayTab();
+    updateStats();
+    initFirebase();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

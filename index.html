@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2AA8F2" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>하루사유 — 매일 한 질문, 나만의 에세이</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="questions.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 상단 앱바 (Day One 스타일 블루 헤더) -->
+    <header class="app-header">
+      <div class="header-left">
+        <span class="header-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+            <path d="M9 7h6"/>
+            <path d="M9 11h4"/>
+          </svg>
+        </span>
+        <h1 class="header-title">하루사유</h1>
+      </div>
+      <div class="header-actions">
+        <button id="btnSearchOpen" class="header-icon-btn" type="button" aria-label="기록 검색" title="기록 검색">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </button>
+        <button id="btnFirebaseAccount" class="header-avatar-btn" type="button" aria-label="클라우드 계정" title="Firebase 클라우드 동기화">
+          <span id="headerAvatarText">?</span>
+          <span id="headerSyncDot" class="sync-dot hidden"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 메인 콘텐츠 영역 -->
+    <main class="app-main">
+      <!-- ==================== 1. 오늘 탭 ==================== -->
+      <section id="tabToday" class="tab-panel active" aria-label="오늘의 질문과 글쓰기">
+        <div class="today-container">
+          <!-- 상단: 오늘의 질문 카드 -->
+          <article class="question-card">
+            <div class="question-meta">
+              <div class="date-pill">
+                <span id="todayDateLabel">2026년 12월 12일</span>
+                <span id="todayWeekdayLabel" class="weekday-badge">토요일</span>
+              </div>
+              <span id="questionCategoryBadge" class="category-badge">사유</span>
+            </div>
+
+            <div class="question-body">
+              <p class="question-quote-mark" aria-hidden="true">“</p>
+              <h2 id="todayQuestionText" class="question-text">오늘 내가 얻은 작은 발견은 무엇인가요?</h2>
+            </div>
+
+            <div class="question-actions">
+              <button id="btnShuffleQuestion" class="btn-shuffle" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="16 3 21 3 21 8"/>
+                  <line x1="4" y1="20" x2="21" y2="3"/>
+                  <polyline points="21 16 21 21 16 21"/>
+                  <line x1="15" y1="15" x2="21" y2="21"/>
+                  <line x1="4" y1="4" x2="9" y2="9"/>
+                </svg>
+                <span>다른 질문 받기</span>
+              </button>
+              <button id="btnCustomQuestion" class="btn-text-subtle" type="button" title="질문 직접 수정">
+                직접 쓰기
+              </button>
+            </div>
+          </article>
+
+          <!-- 하단: 내 생각 적는 칸 -->
+          <section class="editor-card" aria-label="내 생각 작성">
+            <div class="editor-top-bar">
+              <span class="editor-prompt-hint">자신과의 짧은 대화</span>
+              <span id="todaySaveStatus" class="save-status">자동 저장 준비</span>
+            </div>
+            <textarea
+              id="todayAnswerInput"
+              class="answer-textarea"
+              placeholder="거창하지 않아도 좋아요. 떠오른 단어나 짧은 생각을 편하게 적어보세요..."
+              rows="8"
+            ></textarea>
+            <div class="editor-bottom-bar">
+              <div class="char-counter">
+                <span id="todayCharCount">0</span>자
+              </div>
+              <div class="editor-btn-group">
+                <button id="btnClearToday" class="btn-ghost-sm hidden" type="button">지우기</button>
+                <button id="btnSaveToday" class="btn-primary-sm" type="button">저장하기</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 오늘 날짜의 과거 추억 미니 배너 (과거 기록이 있을 때만 표시) -->
+          <button id="todayMemoryBanner" class="memory-teaser hidden" type="button">
+            <span class="memory-teaser-icon">🕰️</span>
+            <span id="todayMemoryBannerText" class="memory-teaser-text">1년 전 오늘의 기록이 있어요</span>
+            <span class="memory-teaser-arrow">보기 ›</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== 2. 기록 탭 ==================== -->
+      <section id="tabRecords" class="tab-panel" aria-label="기록 보기">
+        <!-- Day One 스타일 상단 서브 뷰 탭 -->
+        <nav id="recordsSubNav" class="records-subnav" aria-label="기록 보기 방식">
+          <button class="subnav-btn active" data-subview="list" type="button">목록</button>
+          <button class="subnav-btn" data-subview="calendar" type="button">캘린더</button>
+          <button class="subnav-btn" data-subview="memory" type="button">추억</button>
+        </nav>
+
+        <!-- 스와이프 가능한 서브뷰 컨테이너 -->
+        <div id="recordsSwipeArea" class="records-views-wrapper">
+          <!-- 2-1. 목록 뷰 -->
+          <div id="subviewList" class="subview-panel active">
+            <div id="listEntriesContainer" class="list-entries-container"></div>
+          </div>
+
+          <!-- 2-2. 캘린더 뷰 -->
+          <div id="subviewCalendar" class="subview-panel">
+            <div class="calendar-toolbar">
+              <button id="btnCalPrevMonth" class="cal-nav-btn" type="button" aria-label="이전 달">‹</button>
+              <h2 id="calMonthTitle" class="cal-month-title">2026년 12월</h2>
+              <button id="btnCalNextMonth" class="cal-nav-btn" type="button" aria-label="다음 달">›</button>
+              <button id="btnCalToday" class="cal-today-btn" type="button">오늘</button>
+            </div>
+            <div class="calendar-weekdays">
+              <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+            </div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+
+            <!-- 선택한 날짜의 기록 프리뷰 -->
+            <div id="calendarDayDetail" class="calendar-day-detail"></div>
+          </div>
+
+          <!-- 2-3. 추억 뷰 (5년 일기장) -->
+          <div id="subviewMemory" class="subview-panel">
+            <div class="memory-date-header">
+              <button id="btnMemPrevDay" class="mem-nav-btn" type="button" aria-label="어제">‹</button>
+              <div class="mem-date-center">
+                <span class="mem-subtitle">그날의 시간 여행 · 좌우 스와이프</span>
+                <h2 id="memDateTitle" class="mem-date-title">12월 12일</h2>
+              </div>
+              <button id="btnMemNextDay" class="mem-nav-btn" type="button" aria-label="내일">›</button>
+            </div>
+            <div id="memoryTimelineContainer" class="memory-timeline-container"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 3. 설정 탭 ==================== -->
+      <section id="tabSettings" class="tab-panel" aria-label="설정">
+        <div class="settings-container">
+          <!-- 글쓰기 통계 요약 -->
+          <div class="settings-card stats-card">
+            <h3 class="settings-card-title">나의 글쓰기 여정</h3>
+            <div class="stats-grid">
+              <div class="stat-item">
+                <span id="statTotalDays" class="stat-value">0</span>
+                <span class="stat-label">기록한 날</span>
+              </div>
+              <div class="stat-item">
+                <span id="statStreak" class="stat-value">0</span>
+                <span class="stat-label">연속 일수</span>
+              </div>
+              <div class="stat-item">
+                <span id="statTotalChars" class="stat-value">0</span>
+                <span class="stat-label">총 글자</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Firebase 클라우드 연동 -->
+          <div class="settings-card">
+            <h3 class="settings-card-title">클라우드 동기화 (Firebase)</h3>
+            <p id="settingsFbStatus" class="settings-desc">
+              하루투두 계정으로 로그인하면 모든 기기에서 내 에세이가 실시간 동기화됩니다.
+            </p>
+            <div class="settings-btn-row">
+              <button id="btnOpenFbModalSettings" class="btn-primary-sm" type="button">계정 연결 / 관리</button>
+              <button id="btnFbSyncNowSettings" class="btn-ghost-sm hidden" type="button">지금 동기화</button>
+            </div>
+          </div>
+
+          <!-- 화면 및 글쓰기 환경 -->
+          <div class="settings-card">
+            <h3 class="settings-card-title">화면 스타일</h3>
+            <div class="settings-row">
+              <span>테마</span>
+              <div class="segmented-control" id="themeControl">
+                <button type="button" data-theme="light" class="active">라이트</button>
+                <button type="button" data-theme="sepia">종이</button>
+                <button type="button" data-theme="dark">다크</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span>글자 크기</span>
+              <div class="segmented-control" id="fontSizeControl">
+                <button type="button" data-size="sm">작게</button>
+                <button type="button" data-size="md" class="active">보통</button>
+                <button type="button" data-size="lg">크게</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 데이터 백업 및 샘플 -->
+          <div class="settings-card">
+            <h3 class="settings-card-title">데이터 관리</h3>
+            <div class="settings-list-actions">
+              <button id="btnExportJson" class="settings-list-btn" type="button">
+                <span>백업 파일 내보내기 (JSON)</span>
+                <span>›</span>
+              </button>
+              <label class="settings-list-btn" for="importJsonInput">
+                <span>백업 파일 불러오기</span>
+                <span>›</span>
+              </label>
+              <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden" />
+              <button id="btnSeedSample" class="settings-list-btn" type="button">
+                <span>5년 일기장 체험용 샘플 기록 넣기</span>
+                <span>›</span>
+              </button>
+            </div>
+          </div>
+
+          <p class="app-footer-note">하루사유 v1.0 · 매일 조금씩 나와의 대화</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- 하단 네비게이션 바 (3개 탭: 오늘 · 기록 · 설정) -->
+    <nav class="bottom-nav" aria-label="메인 메뉴">
+      <button class="bottom-nav-btn active" data-tab="today" type="button">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9"/>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+        </svg>
+        <span>오늘</span>
+      </button>
+      <button class="bottom-nav-btn" data-tab="records" type="button">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+        </svg>
+        <span>기록</span>
+      </button>
+      <button class="bottom-nav-btn" data-tab="settings" type="button">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>설정</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== 모달: 검색 ==================== -->
+  <div id="searchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="기록 검색">
+    <div class="modal-sheet full-sheet">
+      <div class="search-modal-header">
+        <div class="search-input-wrap">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input id="searchInput" type="search" placeholder="질문, 단어, 날짜(예: 2025) 검색..." autocomplete="off" />
+          <button id="btnSearchClear" class="hidden" type="button" aria-label="검색어 지우기">✕</button>
+        </div>
+        <button id="btnSearchClose" class="btn-text-cancel" type="button">닫기</button>
+      </div>
+      <div id="searchResultsContainer" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 모달: 기록 상세 / 수정 ==================== -->
+  <div id="entryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="기록 상세">
+    <div class="modal-sheet entry-sheet">
+      <div class="modal-header">
+        <span id="entryModalDate" class="modal-date-title">2026년 12월 12일</span>
+        <div class="modal-header-actions">
+          <button id="btnDeleteEntry" class="btn-danger-text" type="button">삭제</button>
+          <button id="btnCloseEntryModal" class="btn-text-cancel" type="button">닫기</button>
+        </div>
+      </div>
+      <div class="entry-modal-body">
+        <div class="entry-modal-question-box">
+          <span id="entryModalCategory" class="category-badge">사유</span>
+          <input id="entryModalQuestionInput" class="entry-question-input" type="text" placeholder="질문" />
+        </div>
+        <textarea id="entryModalAnswerInput" class="entry-answer-textarea" rows="10" placeholder="여기에 생각을 적어보세요..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <span id="entryModalMeta" class="entry-modal-meta">0자</span>
+        <button id="btnSaveEntryModal" class="btn-primary-sm" type="button">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 모달: 질문 직접 쓰기 ==================== -->
+  <div id="customQModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="질문 직접 쓰기">
+    <div class="modal-dialog">
+      <h3 class="dialog-title">오늘의 질문 직접 쓰기</h3>
+      <p class="dialog-desc">나 자신에게 던지고 싶은 질문을 자유롭게 적어보세요.</p>
+      <input id="customQInput" class="dialog-input" type="text" placeholder="예: 요즘 나를 가장 설레게 하는 것은?" />
+      <div class="dialog-actions">
+        <button id="btnCancelCustomQ" class="btn-ghost-sm" type="button">취소</button>
+        <button id="btnConfirmCustomQ" class="btn-primary-sm" type="button">적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 모달: Firebase 계정 ==================== -->
+  <div id="fbAccountModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Firebase 계정">
+    <div class="modal-dialog">
+      <div class="dialog-header-row">
+        <h3 class="dialog-title">Firebase 클라우드 동기화</h3>
+        <button id="btnCloseFbModal" class="btn-icon-close" type="button" aria-label="닫기">✕</button>
+      </div>
+
+      <!-- 로그인 전 -->
+      <div id="fbAuthForm">
+        <p class="dialog-desc">하루투두(HaruTodo)에서 사용하던 이메일과 비밀번호로 바로 로그인할 수 있습니다.</p>
+        <input id="fbEmailInput" class="dialog-input" type="email" placeholder="이메일" autocomplete="email" />
+        <input id="fbPasswordInput" class="dialog-input" type="password" placeholder="비밀번호 (6자 이상)" autocomplete="current-password" />
+        <p id="fbAuthError" class="auth-error-msg"></p>
+        <div class="dialog-actions stack-mobile">
+          <button id="btnFbSignup" class="btn-ghost-sm" type="button">새 계정 만들기</button>
+          <button id="btnFbLogin" class="btn-primary-sm" type="button">로그인</button>
+        </div>
+      </div>
+
+      <!-- 로그인 후 -->
+      <div id="fbLoggedInView" class="hidden">
+        <div class="fb-user-badge">
+          <span class="fb-status-dot"></span>
+          <div>
+            <div id="fbUserEmailText" class="fb-user-email">user@example.com</div>
+            <div id="fbSyncDetailText" class="fb-sync-detail">실시간 자동동기화 활성</div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button id="btnFbLogout" class="btn-danger-text" type="button">로그아웃</button>
+          <button id="btnFbSyncNowModal" class="btn-primary-sm" type="button">지금 동기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

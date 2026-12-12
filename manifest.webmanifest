@@ -1,0 +1,18 @@
+{
+  "name": "하루사유",
+  "short_name": "하루사유",
+  "description": "매일 한 질문에 나만의 생각을 적는 5년 일기장 & 에세이 앱",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F4F6F9",
+  "theme_color": "#2AA8F2",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
