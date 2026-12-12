@@ -481,7 +481,7 @@
     }
 
     container.innerHTML = html;
-    container.querySelectorAll('.cal-cell[data-date]').forEach((btn) => {
+    container.querySelectorAll('.cal-cell.has-entry[data-date]').forEach((btn) => {
       btn.addEventListener('click', () => openEntryModal(btn.dataset.date));
     });
     container.querySelectorAll('.cal-month-title').forEach((btn) => {

@@ -718,7 +718,7 @@ html, body {
   font-size: 17px;
   font-weight: 500;
   color: var(--text);
-  cursor: pointer;
+  cursor: default;
   position: relative;
   padding: 0;
 }
@@ -732,6 +732,7 @@ html, body {
   background: var(--primary);
   color: #FFFFFF;
   font-weight: 700;
+  cursor: pointer;
 }
 
 .cal-cell.is-today {
