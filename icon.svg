@@ -4,11 +4,28 @@
       <stop offset="0%" stop-color="#38B6FF"/>
       <stop offset="100%" stop-color="#1989CF"/>
     </linearGradient>
+    <linearGradient id="pen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0F233C"/>
+    </linearGradient>
   </defs>
+  <!-- 하늘색 바탕 -->
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <path d="M148 112h196c15.5 0 28 12.5 28 28v232c0 15.5-12.5 28-28 28H148c-22.1 0-40-17.9-40-40V152c0-22.1 17.9-40 40-40z" fill="#FFFFFF" fill-opacity="0.96"/>
-  <path d="M108 352c0-17.7 14.3-32 32-32h232" stroke="#1989CF" stroke-width="18" fill="none" stroke-linecap="round"/>
-  <line x1="176" y1="184" x2="316" y2="184" stroke="#2AA8F2" stroke-width="18" stroke-linecap="round"/>
-  <line x1="176" y1="236" x2="276" y2="236" stroke="#85CEF9" stroke-width="18" stroke-linecap="round"/>
-  <circle cx="328" cy="276" r="22" fill="#2AA8F2"/>
+  <!-- 정가운데 심플한 흰 종이 한 장 -->
+  <rect x="136" y="96" width="240" height="320" rx="28" fill="#FFFFFF" fill-opacity="0.98"/>
+  <!-- 은은한 글줄 -->
+  <line x1="176" y1="168" x2="310" y2="168" stroke="#9CD9FC" stroke-width="14" stroke-linecap="round"/>
+  <line x1="176" y1="214" x2="264" y2="214" stroke="#C7EAFB" stroke-width="14" stroke-linecap="round"/>
+  <!-- 만년필 디자인 (대각선으로 종이 위에 얹힌 형태) -->
+  <g transform="translate(274, 274) rotate(-42)">
+    <!-- 펜촉 -->
+    <polygon points="-24,0 24,0 14,-44 0,-64 -14,-44" fill="#F5B041"/>
+    <line x1="0" y1="-64" x2="0" y2="-24" stroke="#1E3A5F" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="0" cy="-22" r="5" fill="#1E3A5F"/>
+    <!-- 펜대 목 -->
+    <rect x="-26" y="0" width="52" height="14" rx="4" fill="#2AA8F2"/>
+    <!-- 펜대 몸통 -->
+    <rect x="-24" y="14" width="48" height="118" rx="14" fill="url(#pen)"/>
+    <line x1="0" y1="30" x2="0" y2="112" stroke="#38B6FF" stroke-width="6" stroke-linecap="round" opacity="0.5"/>
+  </g>
 </svg>

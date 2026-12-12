@@ -4,22 +4,42 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- 정가운데 심플한 흰 종이 한 장 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,27h38c3.3,0 6,2.7 6,6v42c0,3.3 -2.7,6 -6,6H34c-4.4,0 -8,-3.6 -8,-8V35c0,-4.4 3.6,-8 8,-8z" />
+        android:pathData="M35,24h38c3.3,0 6,2.7 6,6v48c0,3.3 -2.7,6 -6,6H35c-3.3,0 -6,-2.7 -6,-6V30c0,-3.3 2.7,-6 6,-6z" />
+    <!-- 은은한 글줄 -->
     <path
-        android:strokeColor="#1989CF"
-        android:strokeWidth="3.5"
+        android:strokeColor="#9CD9FC"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
-        android:pathData="M26,71c0,-3.3 2.7,-6 6,-6h46" />
+        android:pathData="M37,39h24" />
     <path
-        android:strokeColor="#2AA8F2"
-        android:strokeWidth="3.5"
+        android:strokeColor="#C7EAFB"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
-        android:pathData="M39,41h26" />
-    <path
-        android:strokeColor="#85CEF9"
-        android:strokeWidth="3.5"
-        android:strokeLineCap="round"
-        android:pathData="M39,51h18" />
+        android:pathData="M37,48h16" />
+    <!-- 만년필 (펜촉 + 펜대) -->
+    <group
+        android:translateX="59"
+        android:translateY="60"
+        android:rotation="-42">
+        <!-- 펜촉 -->
+        <path
+            android:fillColor="#F5B041"
+            android:pathData="M-4.5,0 L4.5,0 L2.6,-8.5 L0,-12.5 L-2.6,-8.5 Z" />
+        <path
+            android:strokeColor="#1E3A5F"
+            android:strokeWidth="1"
+            android:strokeLineCap="round"
+            android:pathData="M0,-12.5 L0,-4.5" />
+        <!-- 펜대 목 -->
+        <path
+            android:fillColor="#2AA8F2"
+            android:pathData="M-4.8,0 h9.6 v2.8 h-9.6 z" />
+        <!-- 펜대 몸통 -->
+        <path
+            android:fillColor="#16304F"
+            android:pathData="M-4.4,2.8 h8.8 v19 c0,1.6 -1.3,2.8 -2.8,2.8 h-3.2 c-1.6,0 -2.8,-1.3 -2.8,-2.8 z" />
+    </group>
 </vector>

@@ -292,9 +292,19 @@
   function switchTab(tabName) {
     activeTab = tabName;
     document.querySelectorAll('.tab-panel').forEach((el) => el.classList.remove('active'));
-    document.querySelectorAll('.bottom-nav-btn').forEach((btn) => {
+    document.querySelectorAll('#bottomNavMain .bottom-nav-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tabName);
     });
+
+    const mainNav = document.getElementById('bottomNavMain');
+    const recordsNav = document.getElementById('bottomNavRecords');
+    if (tabName === 'records') {
+      mainNav.classList.add('hidden');
+      recordsNav.classList.remove('hidden');
+    } else {
+      recordsNav.classList.add('hidden');
+      mainNav.classList.remove('hidden');
+    }
 
     if (tabName === 'today') {
       document.getElementById('tabToday').classList.add('active');
@@ -312,7 +322,7 @@
   function switchSubview(subviewName) {
     if (!SUBVIEWS.includes(subviewName)) return;
     activeSubview = subviewName;
-    document.querySelectorAll('.subnav-btn').forEach((btn) => {
+    document.querySelectorAll('#bottomNavRecords .bottom-nav-btn[data-subview]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.subview === subviewName);
     });
     document.querySelectorAll('.subview-panel').forEach((p) => p.classList.remove('active'));
@@ -320,6 +330,25 @@
     if (subviewName === 'calendar') document.getElementById('subviewCalendar').classList.add('active');
     if (subviewName === 'memory') document.getElementById('subviewMemory').classList.add('active');
     renderActiveSubview();
+  }
+
+  function resetSubviewToToday(subviewName) {
+    const n = new Date();
+    if (subviewName === 'calendar') {
+      calYear = n.getFullYear();
+      calMonth = n.getMonth();
+      selectedCalDateKey = toDateKey(n);
+      renderCalendarView();
+      showToast('오늘 날짜로 이동했어요.');
+    } else if (subviewName === 'memory') {
+      memoryRefDate = n;
+      renderMemoryView();
+      showToast('오늘 날짜의 추억으로 이동했어요.');
+    } else if (subviewName === 'list') {
+      const listPanel = document.getElementById('subviewList');
+      if (listPanel) listPanel.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast('최신 기록으로 이동했어요.');
+    }
   }
 
   function renderActiveSubview() {
@@ -524,11 +553,11 @@
 
   // ---------------- 스와이프 제스처 ----------------
   function setupSwipeGestures() {
-    const subNav = document.getElementById('recordsSubNav');
-    const swipeArea = document.getElementById('recordsSwipeArea');
+    const calContainer = document.getElementById('subviewCalendar');
     const memContainer = document.getElementById('subviewMemory');
 
-    function attachHorizontalSwipe(el, onLeftSwipe, onRightSwipe, stopProp = false) {
+    function attachHorizontalSwipe(el, onLeftSwipe, onRightSwipe) {
+      if (!el) return;
       let startX = 0;
       let startY = 0;
       let tracking = false;
@@ -552,7 +581,6 @@
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
           if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
-          if (stopProp) e.stopPropagation();
           if (dx < 0) onLeftSwipe();
           else onRightSwipe();
         },
@@ -560,39 +588,26 @@
       );
     }
 
-    // 추억 뷰 내부 타임라인/날짜 영역 좌우 스와이프: 날짜 이동
-    // (사용자 요청: 좌로 한 번 스와이프하면 작년/역대의 어제 일자 기록 보여지듯)
+    // 캘린더 뷰 좌우 스와이프: 이전 달 / 다음 달 이동
+    attachHorizontalSwipe(
+      calContainer,
+      () => {
+        calMonth++;
+        if (calMonth > 11) { calMonth = 0; calYear++; }
+        renderCalendarView();
+      },
+      () => {
+        calMonth--;
+        if (calMonth < 0) { calMonth = 11; calYear--; }
+        renderCalendarView();
+      }
+    );
+
+    // 추억 뷰 좌우 스와이프: 날짜 이동 (어제 / 내일)
     attachHorizontalSwipe(
       memContainer,
-      () => shiftMemoryDate(-1), // 왼쪽 스와이프 -> 어제
-      () => shiftMemoryDate(1),  // 오른쪽 스와이프 -> 내일
-      true
-    );
-
-    // 기록 뷰 전체(목록 <-> 캘린더 <-> 추억) 좌우 스와이프 전환
-    attachHorizontalSwipe(
-      swipeArea,
-      () => {
-        const idx = SUBVIEWS.indexOf(activeSubview);
-        if (idx < SUBVIEWS.length - 1) switchSubview(SUBVIEWS[idx + 1]);
-      },
-      () => {
-        const idx = SUBVIEWS.indexOf(activeSubview);
-        if (idx > 0) switchSubview(SUBVIEWS[idx - 1]);
-      }
-    );
-
-    // 상단 서브네비게이션 바 위에서도 뷰 전환 스와이프 지원
-    attachHorizontalSwipe(
-      subNav,
-      () => {
-        const idx = SUBVIEWS.indexOf(activeSubview);
-        if (idx < SUBVIEWS.length - 1) switchSubview(SUBVIEWS[idx + 1]);
-      },
-      () => {
-        const idx = SUBVIEWS.indexOf(activeSubview);
-        if (idx > 0) switchSubview(SUBVIEWS[idx - 1]);
-      }
+      () => shiftMemoryDate(-1),
+      () => shiftMemoryDate(1)
     );
   }
 
@@ -1165,14 +1180,25 @@
 
   // ---------------- 이벤트 바인딩 ----------------
   function bindEvents() {
-    // 하단 네비게이션
-    document.querySelectorAll('.bottom-nav-btn').forEach((btn) => {
+    // 기본 하단 네비게이션
+    document.querySelectorAll('#bottomNavMain .bottom-nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // 기록 서브뷰 탭
-    document.querySelectorAll('.subnav-btn').forEach((btn) => {
-      btn.addEventListener('click', () => switchSubview(btn.dataset.subview));
+    // 기록 전용 하단 네비게이션 (← · 목록 · 캘린더 · 추억)
+    document.getElementById('btnRecordsBack').addEventListener('click', () => {
+      switchTab('today');
+    });
+
+    document.querySelectorAll('#bottomNavRecords .bottom-nav-btn[data-subview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.subview;
+        if (activeSubview === target) {
+          resetSubviewToToday(target);
+        } else {
+          switchSubview(target);
+        }
+      });
     });
 
     // 오늘 탭: 질문 교체 & 직접 쓰기
@@ -1235,25 +1261,6 @@
       memoryRefDate = new Date();
       switchTab('records');
       switchSubview('memory');
-    });
-
-    // 캘린더 월 이동
-    document.getElementById('btnCalPrevMonth').addEventListener('click', () => {
-      calMonth--;
-      if (calMonth < 0) { calMonth = 11; calYear--; }
-      renderCalendarView();
-    });
-    document.getElementById('btnCalNextMonth').addEventListener('click', () => {
-      calMonth++;
-      if (calMonth > 11) { calMonth = 0; calYear++; }
-      renderCalendarView();
-    });
-    document.getElementById('btnCalToday').addEventListener('click', () => {
-      const n = new Date();
-      calYear = n.getFullYear();
-      calMonth = n.getMonth();
-      selectedCalDateKey = toDateKey(n);
-      renderCalendarView();
     });
 
     // 추억 뷰 날짜 이동 버튼
