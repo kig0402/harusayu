@@ -56,9 +56,16 @@
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-[data-font-size="sm"] { --editor-font-size: 14.5px; }
-[data-font-size="md"] { --editor-font-size: 16px; }
-[data-font-size="lg"] { --editor-font-size: 18px; }
+html[data-font-size="sm"] { --editor-font-size: 14px; --read-font-size: 13.5px; }
+html[data-font-size="md"] { --editor-font-size: 16.5px; --read-font-size: 15px; }
+html[data-font-size="lg"] { --editor-font-size: 19.5px; --read-font-size: 17.5px; }
+
+/* 글자 크기 설정: 글쓰기 본문 + 목록/추억/캘린더 본문 미리보기에 모두 적용 */
+.entry-card-answer,
+.memory-answer,
+.cal-detail-answer {
+  font-size: var(--read-font-size, 15px) !important;
+}
 
 * {
   box-sizing: border-box;

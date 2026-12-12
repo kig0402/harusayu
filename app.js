@@ -915,14 +915,35 @@
       entries,
       settings
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const json = JSON.stringify(payload, null, 2);
+    const fileName = `harusayu-backup-${toDateKey(new Date())}.json`;
+
+    // 1) 안드로이드 앱(APK): 네이티브 브릿지로 '내 파일 > 다운로드' 폴더에 직접 저장
+    if (window.HaruSayuAndroid && typeof window.HaruSayuAndroid.saveToDownloads === 'function') {
+      try {
+        const result = window.HaruSayuAndroid.saveToDownloads(fileName, json);
+        if (result === 'ok') {
+          showToast(`다운로드 폴더에 저장했어요: ${fileName}`);
+        } else {
+          showToast(`저장 실패: ${result}`);
+        }
+      } catch (err) {
+        showToast('저장 중 오류가 발생했어요.');
+      }
+      return;
+    }
+
+    // 2) 브라우저(PC/모바일 웹): 일반 파일 다운로드
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `harusayu-backup-${toDateKey(new Date())}.json`;
+    a.download = fileName;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    showToast('백업 파일을 저장했어요.');
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    showToast('백업 파일을 다운로드했어요.');
   }
 
   function importBackupJson(file) {

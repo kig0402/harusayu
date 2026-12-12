@@ -1,12 +1,17 @@
 package com.harusayu.app
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -89,7 +94,8 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     fileUploadCallback?.onReceiveValue(null)
                     fileUploadCallback = filePathCallback
-                    filePickerLauncher.launch("application/json")
+                    // 다운로드 폴더의 .json 이 MIME 미인식으로 숨겨지지 않도록 전체 파일 허용
+                    filePickerLauncher.launch("*/*")
                     return true
                 }
             }
@@ -114,6 +120,9 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(webView)
         setContentView(root)
+
+        // 웹 → 안드로이드 브릿지: JSON 백업을 '내 파일 > Download' 폴더에 저장
+        webView.addJavascriptInterface(DownloadBridge(), "HaruSayuAndroid")
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -149,5 +158,34 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl(appUrl)
+    }
+
+    inner class DownloadBridge {
+        @JavascriptInterface
+        fun saveToDownloads(fileName: String, content: String): String {
+            return try {
+                val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return "파일을 만들 수 없어요"
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: return "파일에 쓸 수 없어요"
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    dir.mkdirs()
+                    java.io.File(dir, safeName).writeBytes(bytes)
+                }
+                "ok"
+            } catch (e: Exception) {
+                e.message ?: "알 수 없는 오류"
+            }
+        }
     }
 }
