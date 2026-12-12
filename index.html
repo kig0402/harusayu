@@ -123,18 +123,12 @@
             <div id="listEntriesContainer" class="list-entries-container"></div>
           </div>
 
-          <!-- 2-2. 캘린더 뷰 -->
-          <div id="subviewCalendar" class="subview-panel">
-            <div class="calendar-toolbar">
-              <h2 id="calMonthTitle" class="cal-month-title">2026년 12월</h2>
-            </div>
-            <div class="calendar-weekdays">
+          <!-- 2-2. 캘린더 뷰 (Day One 스타일 월별 상하 스크롤) -->
+          <div id="subviewCalendar" class="subview-panel cal-scroll-panel">
+            <div class="calendar-weekdays sticky-weekdays">
               <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
             </div>
-            <div id="calendarGrid" class="calendar-grid"></div>
-
-            <!-- 선택한 날짜의 기록 프리뷰 -->
-            <div id="calendarDayDetail" class="calendar-day-detail"></div>
+            <div id="calendarMonthsContainer" class="calendar-months-container"></div>
           </div>
 
           <!-- 2-3. 추억 뷰 (5년 일기장) -->

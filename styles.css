@@ -605,20 +605,38 @@ html, body {
   color: var(--text-muted);
 }
 
-/* 2-2. 캘린더 뷰 (Day One 캡처 스타일) */
-.calendar-toolbar {
+/* 2-2. 캘린더 뷰 (Day One 상하 스크롤 월별 구분 스타일) */
+.cal-scroll-panel {
+  padding: 0 12px 24px;
+}
+
+.sticky-weekdays {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding: 10px 0 6px;
+  margin-bottom: 0;
+}
+
+.calendar-months-container {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 0 4px;
+  flex-direction: column;
+  gap: 22px;
+  padding-top: 4px;
+}
+
+.cal-month-section {
+  display: flex;
+  flex-direction: column;
 }
 
 .cal-month-title {
-  margin: 0;
-  font-size: 19px;
+  margin: 4px 4px 10px;
+  font-size: 20px;
   font-weight: 700;
-  flex: 1;
+  text-align: left;
+  color: var(--text);
 }
 
 .cal-nav-btn {
@@ -994,42 +1012,43 @@ html, body {
   margin: 8px 0 16px;
 }
 
-/* ==================== 하단 네비게이션 ==================== */
+/* ==================== 하단 네비게이션 (하루투두 슬림 높이) ==================== */
 .bottom-nav {
   background: var(--surface);
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  padding: 6px 12px calc(8px + var(--safe-bottom));
+  padding: 4px 8px calc(4px + var(--safe-bottom));
   flex-shrink: 0;
   z-index: 20;
 }
 
 .bottom-nav.bottom-nav-4 {
   grid-template-columns: repeat(4, 1fr);
-  padding: 6px 8px calc(8px + var(--safe-bottom));
+  padding: 4px 6px calc(4px + var(--safe-bottom));
 }
 
 .bottom-nav-btn {
   background: transparent;
   border: none;
+  height: 52px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 4px 0;
+  gap: 2px;
+  padding: 2px 0;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .bottom-nav-btn svg {
-  padding: 4px 16px;
-  width: 54px;
-  height: 30px;
-  border-radius: 15px;
+  padding: 3px 13px;
+  width: 48px;
+  height: 26px;
+  border-radius: 13px;
   transition: background 0.15s, color 0.15s;
 }
 

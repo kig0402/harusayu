@@ -335,10 +335,7 @@
   function resetSubviewToToday(subviewName) {
     const n = new Date();
     if (subviewName === 'calendar') {
-      calYear = n.getFullYear();
-      calMonth = n.getMonth();
-      selectedCalDateKey = toDateKey(n);
-      renderCalendarView();
+      scrollToCalendarMonth(`${n.getFullYear()}-${pad2(n.getMonth() + 1)}`, true);
       showToast('오늘 날짜로 이동했어요.');
     } else if (subviewName === 'memory') {
       memoryRefDate = n;
@@ -420,72 +417,73 @@
     });
   }
 
-  // ---------------- 기록 2: 캘린더 뷰 ----------------
-  function renderCalendarView() {
-    document.getElementById('calMonthTitle').textContent = `${calYear}년 ${calMonth + 1}월`;
-    const grid = document.getElementById('calendarGrid');
-    const firstDay = new Date(calYear, calMonth, 1).getDay();
-    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const todayKey = toDateKey(new Date());
-
-    let html = '';
-    for (let i = 0; i < firstDay; i++) {
-      html += '<div class="cal-cell empty"></div>';
-    }
-
-    for (let day = 1; day <= daysInMonth; day++) {
-      const key = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
-      const hasEntry = Boolean(entries[key] && (entries[key].answer || '').trim());
-      const isToday = key === todayKey;
-      const isSelected = key === selectedCalDateKey;
-
-      const classes = ['cal-cell'];
-      if (hasEntry) classes.push('has-entry');
-      if (isToday) classes.push('is-today');
-      if (isSelected) classes.push('is-selected');
-
-      html += `<button type="button" class="${classes.join(' ')}" data-date="${key}">${day}</button>`;
-    }
-
-    grid.innerHTML = html;
-    grid.querySelectorAll('.cal-cell[data-date]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        selectedCalDateKey = btn.dataset.date;
-        renderCalendarView();
-      });
+  // ---------------- 기록 2: 캘린더 뷰 (Day One 상하 스크롤 월별 구분) ----------------
+  function scrollToCalendarMonth(ymKey, smooth = false) {
+    const panel = document.getElementById('subviewCalendar');
+    const target = panel?.querySelector(`.cal-month-section[data-ym="${ymKey}"]`);
+    if (!panel || !target) return;
+    const stickyHeader = panel.querySelector('.sticky-weekdays');
+    const offset = stickyHeader ? stickyHeader.offsetHeight + 4 : 0;
+    panel.scrollTo({
+      top: Math.max(0, target.offsetTop - offset),
+      behavior: smooth ? 'smooth' : 'auto'
     });
-
-    renderCalendarDayDetail(selectedCalDateKey);
   }
 
-  function renderCalendarDayDetail(dateKey) {
-    const box = document.getElementById('calendarDayDetail');
-    const entry = entries[dateKey];
-    const d = parseDateKey(dateKey);
-    const label = `${formatFullDateKo(dateKey)} (${WEEKDAYS_KO[d.getDay()]})`;
+  function renderCalendarView() {
+    const container = document.getElementById('calendarMonthsContainer');
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const currentYm = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
 
-    if (entry && (entry.answer || '').trim()) {
-      box.innerHTML = `
-        <div class="cal-detail-header">
-          <span class="cal-detail-date">${escapeHtml(label)}</span>
-          <button type="button" class="btn-text-subtle" id="btnCalEditEntry">수정</button>
-        </div>
-        <p class="cal-detail-question">“${escapeHtml(entry.questionText || '')}”</p>
-        <p class="cal-detail-answer">${escapeHtml(entry.answer)}</p>
-      `;
-      document.getElementById('btnCalEditEntry').addEventListener('click', () => openEntryModal(dateKey));
-    } else {
-      box.innerHTML = `
-        <div class="cal-detail-header">
-          <span class="cal-detail-date">${escapeHtml(label)}</span>
-        </div>
-        <div class="cal-detail-empty">
-          <p style="margin: 0 0 10px;">이 날은 남겨진 사유가 없어요.</p>
-          <button type="button" class="btn-ghost-sm" id="btnCalAddEntry">이 날의 생각 적기</button>
-        </div>
-      `;
-      document.getElementById('btnCalAddEntry').addEventListener('click', () => openEntryModal(dateKey));
+    // 시작 월: 최소 12개월 전 또는 가장 오래된 기록의 월 중 더 이른 달
+    let startDate = new Date(now.getFullYear(), now.getMonth() - 12, 1);
+    const sorted = getSortedEntries();
+    if (sorted.length > 0) {
+      const oldest = parseDateKey(sorted[sorted.length - 1].date);
+      const oldestMonth = new Date(oldest.getFullYear(), oldest.getMonth(), 1);
+      if (oldestMonth < startDate) startDate = oldestMonth;
     }
+
+    // 끝 월: 다음 달까지 표시
+    const endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+
+    let html = '';
+    const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+    while (cursor <= endDate) {
+      const y = cursor.getFullYear();
+      const m = cursor.getMonth();
+      const ymKey = `${y}-${pad2(m + 1)}`;
+      const firstDay = new Date(y, m, 1).getDay();
+      const daysInMonth = new Date(y, m + 1, 0).getDate();
+
+      html += `<section class="cal-month-section" data-ym="${ymKey}">`;
+      html += `<h2 class="cal-month-title">${y}년 ${m + 1}월</h2>`;
+      html += `<div class="calendar-grid">`;
+
+      for (let i = 0; i < firstDay; i++) {
+        html += '<div class="cal-cell empty"></div>';
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const key = `${ymKey}-${pad2(day)}`;
+        const hasEntry = Boolean(entries[key] && (entries[key].answer || '').trim());
+        const isToday = key === todayKey;
+        const classes = ['cal-cell'];
+        if (hasEntry) classes.push('has-entry');
+        if (isToday) classes.push('is-today');
+        html += `<button type="button" class="${classes.join(' ')}" data-date="${key}">${day}</button>`;
+      }
+
+      html += `</div></section>`;
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+
+    container.innerHTML = html;
+    container.querySelectorAll('.cal-cell[data-date]').forEach((btn) => {
+      btn.addEventListener('click', () => openEntryModal(btn.dataset.date));
+    });
+
+    requestAnimationFrame(() => scrollToCalendarMonth(currentYm, false));
   }
 
   // ---------------- 기록 3: 추억 뷰 (5년 일기장) ----------------
@@ -553,7 +551,6 @@
 
   // ---------------- 스와이프 제스처 ----------------
   function setupSwipeGestures() {
-    const calContainer = document.getElementById('subviewCalendar');
     const memContainer = document.getElementById('subviewMemory');
 
     function attachHorizontalSwipe(el, onLeftSwipe, onRightSwipe) {
@@ -587,21 +584,6 @@
         { passive: true }
       );
     }
-
-    // 캘린더 뷰 좌우 스와이프: 이전 달 / 다음 달 이동
-    attachHorizontalSwipe(
-      calContainer,
-      () => {
-        calMonth++;
-        if (calMonth > 11) { calMonth = 0; calYear++; }
-        renderCalendarView();
-      },
-      () => {
-        calMonth--;
-        if (calMonth < 0) { calMonth = 11; calYear--; }
-        renderCalendarView();
-      }
-    );
 
     // 추억 뷰 좌우 스와이프: 날짜 이동 (어제 / 내일)
     attachHorizontalSwipe(
