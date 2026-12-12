@@ -4,6 +4,7 @@
   const STORAGE_ENTRIES_KEY = 'harusayu-entries-v1';
   const STORAGE_SETTINGS_KEY = 'harusayu-settings-v1';
   const STORAGE_TODAY_Q_KEY = 'harusayu-today-q-v1';
+  const STORAGE_AI_KEY = 'harusayu-gemini-key-v1';
   const FB_PENDING_KEY = 'harusayu-fb-pending-v1';
 
   const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -301,6 +302,7 @@
       document.getElementById('tabSettings').classList.add('active');
       updateStats();
       updateFirebaseUI();
+      updateAiSettingsUI();
     }
   }
 
@@ -1466,6 +1468,31 @@
     });
     document.getElementById('btnSeedSample').addEventListener('click', seedSampleMemories);
 
+    // AI 글쓰기 조언 버튼 & 모달 & 설정
+    document.getElementById('btnAdviceToday').addEventListener('click', openAdviceModal);
+    document.getElementById('btnCloseAdviceModal').addEventListener('click', () => {
+      document.getElementById('adviceModal').classList.add('hidden');
+    });
+    document.getElementById('btnAdviceRetry').addEventListener('click', openAdviceModal);
+    document.getElementById('btnAdviceKeySetting').addEventListener('click', () => {
+      document.getElementById('adviceModal').classList.add('hidden');
+      switchTab('settings');
+      setTimeout(() => document.getElementById('geminiApiKeyInput')?.focus(), 80);
+    });
+    document.getElementById('btnSaveGeminiKey').addEventListener('click', () => {
+      const val = document.getElementById('geminiApiKeyInput').value.trim();
+      if (!val) return showToast('API 키를 입력해 주세요.');
+      localStorage.setItem(STORAGE_AI_KEY, val);
+      updateAiSettingsUI();
+      showToast('Gemini API 키를 저장했어요.');
+    });
+    document.getElementById('btnClearGeminiKey').addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_AI_KEY);
+      document.getElementById('geminiApiKeyInput').value = '';
+      updateAiSettingsUI();
+      showToast('API 키를 삭제했어요.');
+    });
+
     // Firebase 모달
     const openFbModal = () => {
       document.getElementById('fbAuthError').textContent = '';
@@ -1534,6 +1561,161 @@
         if (e.target === backdrop) backdrop.classList.add('hidden');
       });
     });
+  }
+
+  // ---------------- AI 글쓰기 조언 ----------------
+  function getGeminiKey() {
+    try { return localStorage.getItem(STORAGE_AI_KEY) || ''; } catch { return ''; }
+  }
+
+  function updateAiSettingsUI() {
+    const key = getGeminiKey();
+    const status = document.getElementById('settingsAiStatus');
+    const input = document.getElementById('geminiApiKeyInput');
+    const clearBtn = document.getElementById('btnClearGeminiKey');
+    if (status) {
+      status.textContent = key
+        ? 'Gemini AI 연결됨 · 오늘 탭의 [조언] 버튼에서 AI가 내 글을 읽고 맞춤 피드백을 드립니다.'
+        : '무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.';
+    }
+    if (input && key && !input.value) input.value = key;
+    if (clearBtn) clearBtn.classList.toggle('hidden', !key);
+  }
+
+  function generateLocalAdvice(question, answer) {
+    const trimmed = answer.trim();
+    const sentences = trimmed.split(/[.!?。\n]+/).map((s) => s.trim()).filter(Boolean);
+    const len = trimmed.length;
+    const avgLen = sentences.length ? Math.round(len / sentences.length) : len;
+
+    const goodPoints = [];
+    if (len >= 80) goodPoints.push('짧지 않은 분량으로 자신의 생각을 차분하게 풀어낸 점이 좋습니다.');
+    else goodPoints.push('핵심 생각을 군더더기 없이 담백하게 적어낸 점이 좋습니다.');
+    if (sentences.length >= 2) goodPoints.push('문장이 자연스럽게 이어져 생각의 흐름이 잘 읽힙니다.');
+    if (/느낌|생각|마음|기분|이유/.test(trimmed)) goodPoints.push('내면의 감각이나 이유를 솔직하게 드러낸 대목이 인상적입니다.');
+
+    const improvePoints = [];
+    if (len < 60) {
+      improvePoints.push('지금 문장 뒤에 “왜 그렇게 느꼈을까?” 또는 “구체적으로 어떤 순간이었나?”를 한 문장만 덧붙이면 글이 훨씬 입체적으로 살아납니다.');
+    } else if (avgLen > 55) {
+      improvePoints.push('한 문장이 조금 긴 편이라, 호흡이 긴 문장은 마침표로 두 문장으로 나누면 글의 리듬이 더 또렷해집니다.');
+    } else {
+      improvePoints.push('지금 생각과 대비되는 반대 시선이나, 작은 일상 장면을 하나 덧붙여 보면 에세이 같은 여운이 깊어집니다.');
+    }
+
+    const rewriteTips = [];
+    if (/것 같다|것이다|같다/.test(trimmed)) {
+      rewriteTips.push('‘~인 것 같다’처럼 추측형으로 마무리하기보다 ‘~라고 느낀다’, ‘~일지도 모른다’ 혹은 단정한 서술형으로 바꾸면 문장의 힘이 살아납니다.');
+    } else if (/정말|진짜|너무|많이/.test(trimmed)) {
+      rewriteTips.push('‘정말’, ‘너무’ 같은 강조 부사 대신, 그 감정이 느껴졌던 구체적 장면이나 감각(소리, 온도, 표정 등)을 적으면 훨씬 세련된 표현이 됩니다.');
+    } else {
+      rewriteTips.push('마지막 문장을 질문의 핵심 단어로 다시 한 번 감싸 마무리하면 몽테뉴 에세이처럼 여운이 남는 글이 됩니다.');
+    }
+
+    return {
+      isAi: false,
+      good: goodPoints.join(' '),
+      improve: improvePoints.join(' '),
+      rewrite: rewriteTips.join(' ')
+    };
+  }
+
+  async function callGeminiAdvice(question, answer, apiKey) {
+    const prompt = [
+      '당신은 따뜻하고 통찰력 있는 한국어 에세이 편집자입니다.',
+      '사용자가 하루에 하나씩 가벼운 철학적 질문에 답하며 글쓰기 연습을 하고 있습니다.',
+      '아래 질문과 사용자의 글을 읽고, 부담스럽지 않으면서도 실질적인 글쓰기 조언을 한국어로 작성해 주세요.',
+      '',
+      `[오늘의 질문] ${question}`,
+      `[사용자의 글] ${answer}`,
+      '',
+      '반드시 아래 3개 키를 가진 JSON으로만 답하세요:',
+      '{',
+      '  "good": "이 글에서 좋았던 점, 시선, 솔직함 (2~3문장)",',
+      '  "improve": "조금 보완하거나 더 펼쳐보면 좋을 부분 (2~3문장)",',
+      '  "rewrite": "원문의 구체적인 문장이나 표현을 1~2개 짚어, 이런 표현보다는 이렇게 써보면 어떨까 하는 Before -> After 제안 (2~3문장)"',
+      '}'
+    ].join('\n');
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.7,
+          responseMimeType: 'application/json'
+        }
+      })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(rawText);
+    return {
+      isAi: true,
+      good: parsed.good || '',
+      improve: parsed.improve || '',
+      rewrite: parsed.rewrite || ''
+    };
+  }
+
+  function renderAdviceResult(result, noticeMsg = '') {
+    const body = document.getElementById('adviceModalBody');
+    const bannerHtml = result.isAi
+      ? ''
+      : `<div class="advice-banner">${
+          noticeMsg
+            ? escapeHtml(noticeMsg)
+            : '현재 기본 글쓰기 분석 모드입니다. 아래 <b>API 키 설정</b>에서 무료 Gemini 키를 연결하면 AI가 내 글의 문맥을 읽고 맞춤 문장 다듬기까지 제안해 줍니다.'
+        }</div>`;
+
+    body.innerHTML = `
+      ${bannerHtml}
+      <section class="advice-section">
+        <h4 class="advice-section-title">👍 좋았던 점</h4>
+        <p class="advice-section-text">${escapeHtml(result.good)}</p>
+      </section>
+      <section class="advice-section">
+        <h4 class="advice-section-title">💡 보완하면 좋을 점</h4>
+        <p class="advice-section-text">${escapeHtml(result.improve)}</p>
+      </section>
+      <section class="advice-section">
+        <h4 class="advice-section-title">✍️ 이런 표현은 어떨까요?</h4>
+        <p class="advice-section-text">${escapeHtml(result.rewrite)}</p>
+      </section>
+    `;
+  }
+
+  async function openAdviceModal() {
+    const answer = (document.getElementById('todayAnswerInput')?.value || '').trim();
+    if (answer.length < 10) {
+      showToast('조언을 받으려면 생각을 10자 이상 적어주세요.');
+      return;
+    }
+
+    const modal = document.getElementById('adviceModal');
+    const body = document.getElementById('adviceModalBody');
+    modal.classList.remove('hidden');
+
+    const apiKey = getGeminiKey();
+    if (!apiKey) {
+      renderAdviceResult(generateLocalAdvice(todayQuestion.text, answer));
+      return;
+    }
+
+    body.innerHTML = '<div class="advice-loading">✨ AI가 오늘의 사유를 읽고<br/>맞춤 글쓰기 조언을 정리하고 있어요...</div>';
+    try {
+      const aiResult = await callGeminiAdvice(todayQuestion.text, answer, apiKey);
+      renderAdviceResult(aiResult);
+    } catch (err) {
+      const localFallback = generateLocalAdvice(todayQuestion.text, answer);
+      renderAdviceResult(localFallback, `AI 호출에 실패해 기본 분석을 보여드립니다. (${err?.message || '오류'})`);
+    }
   }
 
   // ---------------- 키보드 표시 감지 (글쓰기 집중 모드) ----------------

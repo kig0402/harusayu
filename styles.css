@@ -1542,3 +1542,94 @@ body.kb-open .editor-bottom-bar {
   padding-top: 6px;
   margin-top: 4px;
 }
+
+/* ==================== AI 글쓰기 조언 ==================== */
+.btn-advice-sm {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  border: 1px solid rgba(42, 168, 242, 0.3);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-advice-sm:active {
+  background: rgba(42, 168, 242, 0.22);
+}
+
+.ai-key-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ai-key-input {
+  flex: 1;
+  margin-bottom: 0 !important;
+  min-width: 0;
+}
+
+.ai-key-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.ai-help-link {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary-dark);
+  text-decoration: none;
+}
+
+.advice-modal-body {
+  flex: 1;
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.advice-banner {
+  background: var(--primary-soft);
+  border: 1px solid rgba(42, 168, 242, 0.25);
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.advice-section {
+  background: var(--surface-muted);
+  border-radius: 14px;
+  padding: 13px 14px;
+}
+
+.advice-section-title {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+
+.advice-section-text {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: keep-all;
+}
+
+.advice-loading {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--text-secondary);
+  font-size: 14.5px;
+  line-height: 1.6;
+}

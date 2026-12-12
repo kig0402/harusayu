@@ -100,6 +100,7 @@
                 <span id="todayCharCount">0</span>자
               </div>
               <div class="editor-btn-group">
+                <button id="btnAdviceToday" class="btn-advice-sm" type="button">조언</button>
                 <button id="btnClearToday" class="btn-ghost-sm hidden" type="button">지우기</button>
                 <button id="btnSaveToday" class="btn-primary-sm" type="button">저장하기</button>
               </div>
@@ -197,6 +198,22 @@
                 <button type="button" data-size="md" class="active">보통</button>
                 <button type="button" data-size="lg">크게</button>
               </div>
+            </div>
+          </div>
+
+          <!-- AI 글쓰기 조언 설정 -->
+          <div class="settings-card">
+            <h3 class="settings-card-title">AI 글쓰기 조언 (Gemini)</h3>
+            <p id="settingsAiStatus" class="settings-desc">
+              무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.
+            </p>
+            <div class="ai-key-row">
+              <input id="geminiApiKeyInput" class="dialog-input ai-key-input" type="password" placeholder="Gemini API 키 입력 (AIza...)" autocomplete="off" />
+              <button id="btnSaveGeminiKey" class="btn-primary-sm" type="button">저장</button>
+            </div>
+            <div class="ai-key-links">
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="ai-help-link">무료 API 키 발급받기 ↗</a>
+              <button id="btnClearGeminiKey" class="btn-text-subtle hidden" type="button">키 삭제</button>
             </div>
           </div>
 
@@ -393,6 +410,21 @@
       <div id="pickerMonthsGrid" class="picker-months-grid"></div>
       <div class="dialog-actions">
         <button id="btnPickerThisMonth" class="btn-ghost-sm" type="button">이번 달로</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 모달: AI 글쓰기 조언 ==================== -->
+  <div id="adviceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="AI 글쓰기 조언">
+    <div class="modal-sheet entry-sheet">
+      <div class="modal-header">
+        <span class="modal-date-title">✨ AI 글쓰기 조언</span>
+        <button id="btnCloseAdviceModal" class="btn-text-cancel" type="button">닫기</button>
+      </div>
+      <div id="adviceModalBody" class="advice-modal-body"></div>
+      <div class="modal-footer">
+        <button id="btnAdviceKeySetting" class="btn-ghost-sm" type="button">API 키 설정</button>
+        <button id="btnAdviceRetry" class="btn-primary-sm" type="button">다시 조언 받기</button>
       </div>
     </div>
   </div>
