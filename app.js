@@ -5,6 +5,7 @@
   const STORAGE_SETTINGS_KEY = 'harusayu-settings-v1';
   const STORAGE_TODAY_Q_KEY = 'harusayu-today-q-v1';
   const STORAGE_AI_KEY = 'harusayu-gemini-key-v1';
+  const STORAGE_ADVICE_CACHE_KEY = 'harusayu-advice-v1';
   const FB_PENDING_KEY = 'harusayu-fb-pending-v1';
 
   const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -256,6 +257,7 @@
       questionText: todayQuestion.text,
       category: todayQuestion.category || '사유',
       answer: text,
+      advice: prev?.advice || null,
       createdAt: prev?.createdAt || nowTs,
       updatedAt: nowTs
     };
@@ -1469,11 +1471,11 @@
     document.getElementById('btnSeedSample').addEventListener('click', seedSampleMemories);
 
     // AI 글쓰기 조언 버튼 & 모달 & 설정
-    document.getElementById('btnAdviceToday').addEventListener('click', openAdviceModal);
+    document.getElementById('btnAdviceToday').addEventListener('click', () => openAdviceModal(false));
     document.getElementById('btnCloseAdviceModal').addEventListener('click', () => {
       document.getElementById('adviceModal').classList.add('hidden');
     });
-    document.getElementById('btnAdviceRetry').addEventListener('click', openAdviceModal);
+    document.getElementById('btnAdviceRetry').addEventListener('click', () => openAdviceModal(true));
     document.getElementById('btnAdviceKeySetting').addEventListener('click', () => {
       document.getElementById('adviceModal').classList.add('hidden');
       switchTab('settings');
@@ -1817,27 +1819,62 @@
     `;
   }
 
-  async function openAdviceModal() {
+  function getSavedAdvice(dateKey) {
+    if (entries[dateKey]?.advice && (entries[dateKey].advice.good || entries[dateKey].advice.rewrite)) {
+      return entries[dateKey].advice;
+    }
+    const cached = loadJSON(STORAGE_ADVICE_CACHE_KEY, null);
+    if (cached && cached.date === dateKey && cached.advice) {
+      return cached.advice;
+    }
+    return null;
+  }
+
+  function saveAdviceForDate(dateKey, adviceObj) {
+    const payload = { ...adviceObj, savedAt: Date.now() };
+    try {
+      localStorage.setItem(STORAGE_ADVICE_CACHE_KEY, JSON.stringify({ date: dateKey, advice: payload }));
+    } catch {}
+    if (entries[dateKey]) {
+      entries[dateKey].advice = payload;
+      saveEntriesLocal();
+      scheduleFirebaseSync([dateKey]);
+    }
+    return payload;
+  }
+
+  async function openAdviceModal(forceRefresh = false) {
     const answer = (document.getElementById('todayAnswerInput')?.value || '').trim();
     if (answer.length < 10) {
       showToast('조언을 받으려면 생각을 10자 이상 적어주세요.');
       return;
     }
 
+    const todayKey = toDateKey(new Date());
     const modal = document.getElementById('adviceModal');
     const body = document.getElementById('adviceModalBody');
     modal.classList.remove('hidden');
 
     const apiKey = getGeminiKey();
+    const saved = !forceRefresh ? getSavedAdvice(todayKey) : null;
+
+    // 이미 오늘 받은 조언이 있으면 그대로 표시 (단, 이전에 기본 분석만 받았는데 지금 AI 키가 연결된 경우는 AI로 업그레이드)
+    if (saved && (saved.isAi || !apiKey)) {
+      renderAdviceResult(saved);
+      return;
+    }
+
     if (!apiKey) {
-      renderAdviceResult(generateLocalAdvice(todayQuestion.text, answer));
+      const localResult = saveAdviceForDate(todayKey, generateLocalAdvice(todayQuestion.text, answer));
+      renderAdviceResult(localResult);
       return;
     }
 
     body.innerHTML = '<div class="advice-loading">✨ AI가 오늘의 사유를 읽고<br/>맞춤 글쓰기 조언을 정리하고 있어요...</div>';
     try {
       const aiResult = await callGeminiAdvice(todayQuestion.text, answer, apiKey);
-      renderAdviceResult(aiResult);
+      const savedResult = saveAdviceForDate(todayKey, aiResult);
+      renderAdviceResult(savedResult);
     } catch (err) {
       const localFallback = generateLocalAdvice(todayQuestion.text, answer);
       renderAdviceResult(localFallback, `AI 호출에 실패해 기본 분석을 보여드립니다. (${err?.message || '오류'})`);
