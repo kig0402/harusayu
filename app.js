@@ -1479,12 +1479,22 @@
       switchTab('settings');
       setTimeout(() => document.getElementById('geminiApiKeyInput')?.focus(), 80);
     });
-    document.getElementById('btnSaveGeminiKey').addEventListener('click', () => {
-      const val = document.getElementById('geminiApiKeyInput').value.trim();
-      if (!val) return showToast('API 키를 입력해 주세요.');
-      localStorage.setItem(STORAGE_AI_KEY, val);
-      updateAiSettingsUI();
-      showToast('Gemini API 키를 저장했어요.');
+    document.getElementById('btnSaveGeminiKey').addEventListener('click', async () => {
+      const raw = document.getElementById('geminiApiKeyInput').value;
+      const cleaned = raw.replace(/\s+/g, '');
+      if (!cleaned) return showToast('API 키를 입력해 주세요.');
+      document.getElementById('geminiApiKeyInput').value = cleaned;
+      localStorage.setItem(STORAGE_AI_KEY, cleaned);
+      const status = document.getElementById('settingsAiStatus');
+      if (status) status.textContent = 'API 키 연결 확인 중...';
+      try {
+        const modelUsed = await testGeminiKey(cleaned);
+        updateAiSettingsUI(`Gemini AI 연결 확인 완료 (${modelUsed})`);
+        showToast('Gemini AI 연결에 성공했어요!');
+      } catch (err) {
+        updateAiSettingsUI(`연결 오류: ${err?.message || '키를 확인해 주세요'}`);
+        showToast(`연결 확인 실패: ${err?.message || '키를 확인해 주세요'}`);
+      }
     });
     document.getElementById('btnClearGeminiKey').addEventListener('click', () => {
       localStorage.removeItem(STORAGE_AI_KEY);
@@ -1565,18 +1575,20 @@
 
   // ---------------- AI 글쓰기 조언 ----------------
   function getGeminiKey() {
-    try { return localStorage.getItem(STORAGE_AI_KEY) || ''; } catch { return ''; }
+    try { return (localStorage.getItem(STORAGE_AI_KEY) || '').replace(/\s+/g, ''); } catch { return ''; }
   }
 
-  function updateAiSettingsUI() {
+  function updateAiSettingsUI(customMsg = '') {
     const key = getGeminiKey();
     const status = document.getElementById('settingsAiStatus');
     const input = document.getElementById('geminiApiKeyInput');
     const clearBtn = document.getElementById('btnClearGeminiKey');
     if (status) {
-      status.textContent = key
-        ? 'Gemini AI 연결됨 · 오늘 탭의 [조언] 버튼에서 AI가 내 글을 읽고 맞춤 피드백을 드립니다.'
-        : '무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.';
+      status.textContent = customMsg
+        ? customMsg
+        : key
+          ? 'Gemini AI 연결됨 · 오늘 탭의 [조언] 버튼에서 AI가 내 글을 읽고 맞춤 피드백을 드립니다.'
+          : '무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.';
     }
     if (input && key && !input.value) input.value = key;
     if (clearBtn) clearBtn.classList.toggle('hidden', !key);
@@ -1620,7 +1632,88 @@
     };
   }
 
+  const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+
+  async function requestGeminiEndpoint(model, apiKey, payload) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const msg = errData?.error?.message || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }
+
+  async function testGeminiKey(apiKey) {
+    let lastErr = null;
+    for (const model of GEMINI_MODELS) {
+      try {
+        await requestGeminiEndpoint(model, apiKey, {
+          contents: [{ parts: [{ text: '안녕' }] }],
+          generationConfig: { maxOutputTokens: 16 }
+        });
+        return model;
+      } catch (err) {
+        lastErr = err;
+        // API 키 자체가 잘못된 경우에는 다른 모델 시도 불필요
+        if (String(err?.message || '').includes('API key not valid') || err?.status === 400 || err?.status === 403) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error('연결 실패');
+  }
+
+  function extractGeminiText(data) {
+    const parts = data?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return '';
+    // thinking 파트(thought: true)는 제외하고 실제 응답 텍스트만 결합
+    const nonThought = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('\n');
+    if (nonThought.trim()) return nonThought;
+    return parts.map((p) => p.text || '').join('\n');
+  }
+
+  function parseAdviceJson(rawText) {
+    const cleaned = String(rawText || '')
+      .replace(/```json\s*/gi, '')
+      .replace(/```/g, '')
+      .trim();
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        const obj = JSON.parse(cleaned.slice(start, end + 1));
+        if (obj && (obj.good || obj.improve || obj.rewrite)) {
+          return {
+            isAi: true,
+            good: String(obj.good || ''),
+            improve: String(obj.improve || ''),
+            rewrite: String(obj.rewrite || '')
+          };
+        }
+      } catch {}
+    }
+    // JSON 파싱이 안 된 경우에도 원문 응답을 그대로 보여줌
+    if (cleaned.length > 0) {
+      return {
+        isAi: true,
+        good: cleaned,
+        improve: '위 조언을 바탕으로 문장을 조금 더 다듬어 보세요.',
+        rewrite: '마음에 와닿은 부분을 골라 한 번 더 소리 내어 읽어보시면 좋습니다.'
+      };
+    }
+    throw new Error('AI 응답이 비어 있습니다.');
+  }
+
   async function callGeminiAdvice(question, answer, apiKey) {
+    const cleanKey = String(apiKey || '').replace(/\s+/g, '');
     const prompt = [
       '당신은 따뜻하고 통찰력 있는 한국어 에세이 편집자입니다.',
       '사용자가 하루에 하나씩 가벼운 철학적 질문에 답하며 글쓰기 연습을 하고 있습니다.',
@@ -1629,7 +1722,7 @@
       `[오늘의 질문] ${question}`,
       `[사용자의 글] ${answer}`,
       '',
-      '반드시 아래 3개 키를 가진 JSON으로만 답하세요:',
+      '반드시 아래 3개 키를 가진 JSON으로만 답하세요 (마크다운 코드블록 없이 순수 JSON):',
       '{',
       '  "good": "이 글에서 좋았던 점, 시선, 솔직함 (2~3문장)",',
       '  "improve": "조금 보완하거나 더 펼쳐보면 좋을 부분 (2~3문장)",',
@@ -1637,31 +1730,25 @@
       '}'
     ].join('\n');
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.7,
-          responseMimeType: 'application/json'
+    let lastErr = null;
+    for (const model of GEMINI_MODELS) {
+      try {
+        const data = await requestGeminiEndpoint(model, cleanKey, {
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.7
+          }
+        });
+        const rawText = extractGeminiText(data);
+        return parseAdviceJson(rawText);
+      } catch (err) {
+        lastErr = err;
+        if (String(err?.message || '').includes('API key not valid') || err?.status === 400 || err?.status === 403) {
+          throw err;
         }
-      })
-    });
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+      }
     }
-    const data = await res.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = JSON.parse(rawText);
-    return {
-      isAi: true,
-      good: parsed.good || '',
-      improve: parsed.improve || '',
-      rewrite: parsed.rewrite || ''
-    };
+    throw lastErr || new Error('AI 응답을 가져오지 못했습니다.');
   }
 
   function renderAdviceResult(result, noticeMsg = '') {
