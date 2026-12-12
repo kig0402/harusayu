@@ -105,13 +105,6 @@
               </div>
             </div>
           </section>
-
-          <!-- 오늘 날짜의 과거 추억 미니 배너 (과거 기록이 있을 때만 표시) -->
-          <button id="todayMemoryBanner" class="memory-teaser hidden" type="button">
-            <span class="memory-teaser-icon">🕰️</span>
-            <span id="todayMemoryBannerText" class="memory-teaser-text">1년 전 오늘의 기록이 있어요</span>
-            <span class="memory-teaser-arrow">보기 ›</span>
-          </button>
         </div>
       </section>
 
@@ -131,8 +124,8 @@
             <div id="calendarMonthsContainer" class="calendar-months-container"></div>
           </div>
 
-          <!-- 2-3. 추억 뷰 (5년 일기장) -->
-          <div id="subviewMemory" class="subview-panel">
+          <!-- 2-3. 추억 뷰 (5년 일기장 · 끊김 없는 좌우 슬라이드) -->
+          <div id="subviewMemory" class="subview-panel memory-view-panel">
             <div class="memory-date-header">
               <button id="btnMemPrevDay" class="mem-nav-btn" type="button" aria-label="어제">‹</button>
               <div class="mem-date-center">
@@ -141,7 +134,13 @@
               </div>
               <button id="btnMemNextDay" class="mem-nav-btn" type="button" aria-label="내일">›</button>
             </div>
-            <div id="memoryTimelineContainer" class="memory-timeline-container"></div>
+            <div id="memoryCarouselViewport" class="memory-carousel-viewport">
+              <div id="memoryCarouselTrack" class="memory-carousel-track">
+                <div id="memSlidePrev" class="memory-slide"></div>
+                <div id="memSlideCurr" class="memory-slide"></div>
+                <div id="memSlideNext" class="memory-slide"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -318,7 +317,7 @@
       <div class="entry-modal-body">
         <div class="entry-modal-question-box">
           <span id="entryModalCategory" class="category-badge">사유</span>
-          <input id="entryModalQuestionInput" class="entry-question-input" type="text" placeholder="질문" />
+          <textarea id="entryModalQuestionInput" class="entry-question-input" rows="2" placeholder="질문"></textarea>
         </div>
         <textarea id="entryModalAnswerInput" class="entry-answer-textarea" rows="10" placeholder="여기에 생각을 적어보세요..."></textarea>
       </div>
@@ -375,6 +374,25 @@
           <button id="btnFbLogout" class="btn-danger-text" type="button">로그아웃</button>
           <button id="btnFbSyncNowModal" class="btn-primary-sm" type="button">지금 동기화</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 모달: 캘린더 년월 이동 ==================== -->
+  <div id="monthPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="년월 이동">
+    <div class="modal-dialog month-picker-dialog">
+      <div class="dialog-header-row">
+        <h3 class="dialog-title">년월 이동</h3>
+        <button id="btnCloseMonthPicker" class="btn-icon-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="month-picker-year-row">
+        <button id="btnPickerPrevYear" class="cal-nav-btn" type="button" aria-label="이전 연도">‹</button>
+        <span id="pickerYearLabel" class="picker-year-label">2026년</span>
+        <button id="btnPickerNextYear" class="cal-nav-btn" type="button" aria-label="다음 연도">›</button>
+      </div>
+      <div id="pickerMonthsGrid" class="picker-months-grid"></div>
+      <div class="dialog-actions">
+        <button id="btnPickerThisMonth" class="btn-ghost-sm" type="button">이번 달로</button>
       </div>
     </div>
   </div>

@@ -632,11 +632,29 @@ html, body {
 }
 
 .cal-month-title {
-  margin: 4px 4px 10px;
+  margin: 4px 0 10px;
+  padding: 4px 8px;
   font-size: 20px;
   font-weight: 700;
   text-align: left;
   color: var(--text);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.cal-month-title:active {
+  background: var(--surface-muted);
+}
+
+.cal-month-caret {
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .cal-nav-btn {
@@ -759,22 +777,33 @@ html, body {
   font-size: 14px;
 }
 
-/* 2-3. 추억 뷰 (5년 일기장) */
+/* 2-3. 추억 뷰 (5년 일기장 · 끊김 없는 캐러셀) */
+.memory-view-panel {
+  padding: 14px 14px 0;
+  overflow: hidden !important;
+  flex-direction: column;
+}
+
+.memory-view-panel.active {
+  display: flex;
+}
+
 .memory-date-header {
   background: var(--surface);
   border-radius: 16px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
 }
 
 .mem-nav-btn {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: none;
   background: var(--surface-muted);
@@ -806,11 +835,35 @@ html, body {
   color: var(--text);
 }
 
-.memory-timeline-container {
+.memory-carousel-viewport {
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+  touch-action: pan-y;
+}
+
+.memory-carousel-track {
+  display: flex;
+  width: 300%;
+  height: 100%;
+  transform: translate3d(-33.333333%, 0, 0);
+  will-change: transform;
+}
+
+.memory-carousel-track.is-animating {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.memory-slide {
+  width: 33.333333%;
+  flex-shrink: 0;
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 2px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: 260px;
 }
 
 .memory-year-card {
@@ -1124,6 +1177,8 @@ html, body {
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
 }
 
 .entry-modal-question-box {
@@ -1134,21 +1189,34 @@ html, body {
   background: var(--surface-muted);
   padding: 12px;
   border-radius: 12px;
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .entry-question-input {
   width: 100%;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--text);
+  font-family: var(--font-sans);
   font-size: 15.5px;
+  line-height: 1.45;
   font-weight: 700;
   outline: none;
+  resize: none;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  overflow: hidden;
+  padding: 0;
 }
 
 .entry-answer-textarea {
   flex: 1;
   width: 100%;
+  min-width: 0;
   border: none;
   outline: none;
   resize: none;
@@ -1157,6 +1225,9 @@ html, body {
   font-family: var(--font-sans);
   font-size: var(--editor-font-size);
   line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .modal-footer {
@@ -1361,6 +1432,61 @@ html, body {
   max-width: calc(100% - 40px);
   text-align: center;
   box-shadow: var(--shadow-md);
+}
+
+/* 년월 이동 팝업 */
+.month-picker-dialog {
+  max-width: 340px;
+}
+
+.month-picker-year-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 14px;
+}
+
+.picker-year-label {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.picker-months-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.picker-month-btn {
+  position: relative;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 11px 4px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.picker-month-btn.is-current {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  font-weight: 700;
+}
+
+.picker-month-btn.has-entries::after {
+  content: '';
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
 }
 
 .hidden {

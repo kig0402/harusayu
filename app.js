@@ -221,21 +221,6 @@
       statusEl.textContent = '작성 시작하기';
       statusEl.classList.remove('saved');
     }
-
-    // 과거 같은 날짜(MM-DD)에 기록이 있는지 확인 (5년 일기장 티저)
-    const pastMemories = getMemoriesForMonthDay(now.getMonth() + 1, now.getDate()).filter(
-      (item) => item.year < now.getFullYear()
-    );
-    const banner = document.getElementById('todayMemoryBanner');
-    if (pastMemories.length > 0) {
-      const oldestOrRecent = pastMemories[0];
-      const diff = now.getFullYear() - oldestOrRecent.year;
-      document.getElementById('todayMemoryBannerText').textContent =
-        `${diff}년 전 오늘(${oldestOrRecent.year}년)에 남긴 사유가 있어요`;
-      banner.classList.remove('hidden');
-    } else {
-      banner.classList.add('hidden');
-    }
   }
 
   function updateTodayCharCount(text) {
@@ -417,7 +402,11 @@
     });
   }
 
-  // ---------------- 기록 2: 캘린더 뷰 (Day One 상하 스크롤 월별 구분) ----------------
+  // ---------------- 기록 2: 캘린더 뷰 (Day One 상하 스크롤 월별 구분 + 년월 점프) ----------------
+  let calRangeStart = null;
+  let calRangeEnd = null;
+  let pickerYear = new Date().getFullYear();
+
   function scrollToCalendarMonth(ymKey, smooth = false) {
     const panel = document.getElementById('subviewCalendar');
     const target = panel?.querySelector(`.cal-month-section[data-ym="${ymKey}"]`);
@@ -430,27 +419,36 @@
     });
   }
 
-  function renderCalendarView() {
+  function renderCalendarView(targetYm = null) {
     const container = document.getElementById('calendarMonthsContainer');
     const now = new Date();
     const todayKey = toDateKey(now);
     const currentYm = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
 
-    // 시작 월: 최소 12개월 전 또는 가장 오래된 기록의 월 중 더 이른 달
-    let startDate = new Date(now.getFullYear(), now.getMonth() - 12, 1);
+    if (!calRangeStart) {
+      calRangeStart = new Date(now.getFullYear(), now.getMonth() - 12, 1);
+    }
+    if (!calRangeEnd) {
+      calRangeEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    }
+
     const sorted = getSortedEntries();
     if (sorted.length > 0) {
       const oldest = parseDateKey(sorted[sorted.length - 1].date);
       const oldestMonth = new Date(oldest.getFullYear(), oldest.getMonth(), 1);
-      if (oldestMonth < startDate) startDate = oldestMonth;
+      if (oldestMonth < calRangeStart) calRangeStart = oldestMonth;
     }
 
-    // 끝 월: 다음 달까지 표시
-    const endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    if (targetYm) {
+      const [ty, tm] = targetYm.split('-').map(Number);
+      const tDate = new Date(ty, tm - 1, 1);
+      if (tDate < calRangeStart) calRangeStart = tDate;
+      if (tDate > calRangeEnd) calRangeEnd = tDate;
+    }
 
     let html = '';
-    const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
-    while (cursor <= endDate) {
+    const cursor = new Date(calRangeStart.getFullYear(), calRangeStart.getMonth(), 1);
+    while (cursor <= calRangeEnd) {
       const y = cursor.getFullYear();
       const m = cursor.getMonth();
       const ymKey = `${y}-${pad2(m + 1)}`;
@@ -458,7 +456,7 @@
       const daysInMonth = new Date(y, m + 1, 0).getDate();
 
       html += `<section class="cal-month-section" data-ym="${ymKey}">`;
-      html += `<h2 class="cal-month-title">${y}년 ${m + 1}월</h2>`;
+      html += `<button type="button" class="cal-month-title" data-ym="${ymKey}">${y}년 ${m + 1}월 <span class="cal-month-caret">▾</span></button>`;
       html += `<div class="calendar-grid">`;
 
       for (let i = 0; i < firstDay; i++) {
@@ -482,11 +480,59 @@
     container.querySelectorAll('.cal-cell[data-date]').forEach((btn) => {
       btn.addEventListener('click', () => openEntryModal(btn.dataset.date));
     });
+    container.querySelectorAll('.cal-month-title').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [y] = btn.dataset.ym.split('-').map(Number);
+        openMonthPicker(y);
+      });
+    });
 
-    requestAnimationFrame(() => scrollToCalendarMonth(currentYm, false));
+    const scrollTarget = targetYm || currentYm;
+    requestAnimationFrame(() => scrollToCalendarMonth(scrollTarget, Boolean(targetYm)));
   }
 
-  // ---------------- 기록 3: 추억 뷰 (5년 일기장) ----------------
+  function openMonthPicker(initialYear) {
+    pickerYear = initialYear || new Date().getFullYear();
+    renderMonthPicker();
+    document.getElementById('monthPickerModal').classList.remove('hidden');
+  }
+
+  function renderMonthPicker() {
+    document.getElementById('pickerYearLabel').textContent = `${pickerYear}년`;
+    const grid = document.getElementById('pickerMonthsGrid');
+    const now = new Date();
+    const curY = now.getFullYear();
+    const curM = now.getMonth() + 1;
+
+    // 해당 연도에 기록이 있는 월 체크
+    const monthsWithEntries = new Set();
+    Object.values(entries).forEach((e) => {
+      if (e && e.date && (e.answer || '').trim()) {
+        const [ey, em] = e.date.split('-').map(Number);
+        if (ey === pickerYear) monthsWithEntries.add(em);
+      }
+    });
+
+    let html = '';
+    for (let m = 1; m <= 12; m++) {
+      const classes = ['picker-month-btn'];
+      if (pickerYear === curY && m === curM) classes.push('is-current');
+      if (monthsWithEntries.has(m)) classes.push('has-entries');
+      html += `<button type="button" class="${classes.join(' ')}" data-month="${m}">${m}월</button>`;
+    }
+    grid.innerHTML = html;
+
+    grid.querySelectorAll('.picker-month-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = Number(btn.dataset.month);
+        const ymKey = `${pickerYear}-${pad2(m)}`;
+        document.getElementById('monthPickerModal').classList.add('hidden');
+        renderCalendarView(ymKey);
+      });
+    });
+  }
+
+  // ---------------- 기록 3: 추억 뷰 (5년 일기장 · 끊김 없는 캐러셀) ----------------
   function getMemoriesForMonthDay(month, day) {
     const suffix = `-${pad2(month)}-${pad2(day)}`;
     return Object.values(entries)
@@ -498,27 +544,23 @@
       .sort((a, b) => b.year - a.year); // 올해 -> 과거 년도 순
   }
 
-  function renderMemoryView() {
-    const m = memoryRefDate.getMonth() + 1;
-    const d = memoryRefDate.getDate();
-    document.getElementById('memDateTitle').textContent = `${m}월 ${d}일`;
-
-    const container = document.getElementById('memoryTimelineContainer');
+  function buildMemorySlideHtml(dateObj) {
+    const m = dateObj.getMonth() + 1;
+    const d = dateObj.getDate();
     const memories = getMemoriesForMonthDay(m, d);
     const currentYear = new Date().getFullYear();
 
     if (memories.length === 0) {
-      container.innerHTML = `
+      return `
         <div class="empty-state">
           <div class="empty-state-icon">🕰️</div>
           <p class="empty-state-title">${m}월 ${d}일의 기록이 아직 없어요</p>
           <p class="empty-state-desc">좌우로 스와이프해 다른 날짜의 추억을 보거나,<br/>오늘의 생각을 남기면 내년 이맘때 다시 만날 수 있어요.</p>
         </div>
       `;
-      return;
     }
 
-    container.innerHTML = memories
+    return memories
       .map((item) => {
         const diff = currentYear - item.year;
         const agoText = diff === 0 ? '올해' : diff > 0 ? `${diff}년 전 오늘` : `${Math.abs(diff)}년 후`;
@@ -534,66 +576,145 @@
         `;
       })
       .join('');
+  }
 
-    container.querySelectorAll('.memory-year-card').forEach((card) => {
+  function bindMemorySlideClicks(slideEl) {
+    if (!slideEl) return;
+    slideEl.querySelectorAll('.memory-year-card').forEach((card) => {
       card.addEventListener('click', () => openEntryModal(card.dataset.date));
     });
   }
 
-  function shiftMemoryDate(deltaDays) {
-    memoryRefDate = new Date(
-      memoryRefDate.getFullYear(),
-      memoryRefDate.getMonth(),
-      memoryRefDate.getDate() + deltaDays
-    );
-    renderMemoryView();
+  let memAnimating = false;
+
+  function renderMemoryView() {
+    const prevDate = new Date(memoryRefDate.getFullYear(), memoryRefDate.getMonth(), memoryRefDate.getDate() - 1);
+    const nextDate = new Date(memoryRefDate.getFullYear(), memoryRefDate.getMonth(), memoryRefDate.getDate() + 1);
+
+    const m = memoryRefDate.getMonth() + 1;
+    const d = memoryRefDate.getDate();
+    document.getElementById('memDateTitle').textContent = `${m}월 ${d}일`;
+
+    const prevSlide = document.getElementById('memSlidePrev');
+    const currSlide = document.getElementById('memSlideCurr');
+    const nextSlide = document.getElementById('memSlideNext');
+    const track = document.getElementById('memoryCarouselTrack');
+
+    if (prevSlide && currSlide && nextSlide && track) {
+      prevSlide.innerHTML = buildMemorySlideHtml(prevDate);
+      currSlide.innerHTML = buildMemorySlideHtml(memoryRefDate);
+      nextSlide.innerHTML = buildMemorySlideHtml(nextDate);
+      bindMemorySlideClicks(currSlide);
+
+      track.classList.remove('is-animating');
+      track.style.transform = 'translate3d(-33.333333%, 0, 0)';
+    }
   }
 
-  // ---------------- 스와이프 제스처 ----------------
+  function animateMemoryShift(deltaDays) {
+    if (memAnimating) return;
+    const track = document.getElementById('memoryCarouselTrack');
+    if (!track) return;
+
+    memAnimating = true;
+    track.classList.add('is-animating');
+    // deltaDays < 0 (어제): 왼쪽 슬라이드(0%)가 들어옴
+    // deltaDays > 0 (내일): 오른쪽 슬라이드(-66.666667%)가 들어옴
+    track.style.transform = deltaDays < 0 ? 'translate3d(0%, 0, 0)' : 'translate3d(-66.666667%, 0, 0)';
+
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      track.removeEventListener('transitionend', finish);
+      memoryRefDate = new Date(
+        memoryRefDate.getFullYear(),
+        memoryRefDate.getMonth(),
+        memoryRefDate.getDate() + deltaDays
+      );
+      renderMemoryView();
+      memAnimating = false;
+    };
+    track.addEventListener('transitionend', finish);
+    setTimeout(finish, 260);
+  }
+
+  // ---------------- 스와이프 제스처 (부드러운 1:1 드래그 캐러셀, 스프링 없음) ----------------
   function setupSwipeGestures() {
-    const memContainer = document.getElementById('subviewMemory');
+    const viewport = document.getElementById('memoryCarouselViewport');
+    const track = document.getElementById('memoryCarouselTrack');
+    if (!viewport || !track) return;
 
-    function attachHorizontalSwipe(el, onLeftSwipe, onRightSwipe) {
-      if (!el) return;
-      let startX = 0;
-      let startY = 0;
-      let tracking = false;
+    let startX = 0;
+    let startY = 0;
+    let currentDx = 0;
+    let lockMode = null; // 'h' | 'v' | null
+    let tracking = false;
 
-      el.addEventListener(
-        'touchstart',
-        (e) => {
-          if (e.touches.length !== 1) return;
-          startX = e.touches[0].clientX;
-          startY = e.touches[0].clientY;
-          tracking = true;
-        },
-        { passive: true }
-      );
-
-      el.addEventListener(
-        'touchend',
-        (e) => {
-          if (!tracking || e.changedTouches.length !== 1) return;
-          tracking = false;
-          const dx = e.changedTouches[0].clientX - startX;
-          const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
-          if (dx < 0) onLeftSwipe();
-          else onRightSwipe();
-        },
-        { passive: true }
-      );
-    }
-
-    // 추억 뷰 좌우 스와이프: 날짜 이동 (어제 / 내일)
-    attachHorizontalSwipe(
-      memContainer,
-      () => shiftMemoryDate(-1),
-      () => shiftMemoryDate(1)
+    viewport.addEventListener(
+      'touchstart',
+      (e) => {
+        if (memAnimating || e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        currentDx = 0;
+        lockMode = null;
+        tracking = true;
+        track.classList.remove('is-animating');
+      },
+      { passive: true }
     );
+
+    viewport.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!tracking || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+
+        if (!lockMode) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          lockMode = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'h' : 'v';
+        }
+        if (lockMode !== 'h') return;
+
+        currentDx = dx;
+        track.style.transform = `translate3d(calc(-33.333333% + ${dx}px), 0, 0)`;
+      },
+      { passive: true }
+    );
+
+    const endDrag = () => {
+      if (!tracking) return;
+      tracking = false;
+      if (lockMode !== 'h') return;
+
+      const threshold = Math.min(80, viewport.clientWidth * 0.2);
+      if (currentDx > threshold) {
+        // 좌 -> 우 드래그: 왼쪽에 있던 어제(-1일)로 이동
+        animateMemoryShift(-1);
+      } else if (currentDx < -threshold) {
+        // 우 -> 좌 드래그: 오른쪽에 있던 내일(+1일)로 이동
+        animateMemoryShift(1);
+      } else {
+        // 임계치 미만: 현재 위치로 부드럽게 복귀 (튕김 없음)
+        track.classList.add('is-animating');
+        track.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      }
+    };
+
+    viewport.addEventListener('touchend', endDrag, { passive: true });
+    viewport.addEventListener('touchcancel', endDrag, { passive: true });
   }
 
   // ---------------- 모달: 기록 상세 / 편집 ----------------
+  function autoResizeQuestionTextarea() {
+    const qInput = document.getElementById('entryModalQuestionInput');
+    if (!qInput) return;
+    qInput.style.height = 'auto';
+    qInput.style.height = `${Math.max(24, qInput.scrollHeight)}px`;
+  }
+
   function openEntryModal(dateKey) {
     modalEditingDateKey = dateKey;
     const entry = entries[dateKey];
@@ -603,12 +724,22 @@
 
     const defaultQ = getDeterministicQuestionForDate(dateKey);
     document.getElementById('entryModalCategory').textContent = entry?.category || defaultQ.category || '사유';
-    document.getElementById('entryModalQuestionInput').value = entry?.questionText || defaultQ.text;
-    document.getElementById('entryModalAnswerInput').value = entry?.answer || '';
+    const qInput = document.getElementById('entryModalQuestionInput');
+    const aInput = document.getElementById('entryModalAnswerInput');
+
+    qInput.value = entry?.questionText || defaultQ.text;
+    aInput.value = entry?.answer || '';
     document.getElementById('btnDeleteEntry').classList.toggle('hidden', !entry);
 
     updateEntryModalMeta();
     document.getElementById('entryModal').classList.remove('hidden');
+    requestAnimationFrame(autoResizeQuestionTextarea);
+
+    // 글쓴 이력이 없는 빈 날짜를 터치했을 때는 키보드가 자동으로 올라오도록 포커스
+    if (!entry || !(entry.answer || '').trim()) {
+      aInput.focus();
+      setTimeout(() => aInput.focus(), 60);
+    }
   }
 
   function updateEntryModalMeta() {
@@ -1238,22 +1369,35 @@
       saveTodayAnswer(true);
     });
 
-    // 오늘 탭 -> 과거 추억 티저 배너 클릭
-    document.getElementById('todayMemoryBanner').addEventListener('click', () => {
-      memoryRefDate = new Date();
-      switchTab('records');
-      switchSubview('memory');
-    });
+    // 추억 뷰 날짜 이동 버튼 (부드러운 캐러셀 전환)
+    document.getElementById('btnMemPrevDay').addEventListener('click', () => animateMemoryShift(-1));
+    document.getElementById('btnMemNextDay').addEventListener('click', () => animateMemoryShift(1));
 
-    // 추억 뷰 날짜 이동 버튼
-    document.getElementById('btnMemPrevDay').addEventListener('click', () => shiftMemoryDate(-1));
-    document.getElementById('btnMemNextDay').addEventListener('click', () => shiftMemoryDate(1));
+    // 캘린더 년월 이동 팝업
+    document.getElementById('btnCloseMonthPicker').addEventListener('click', () => {
+      document.getElementById('monthPickerModal').classList.add('hidden');
+    });
+    document.getElementById('btnPickerPrevYear').addEventListener('click', () => {
+      pickerYear--;
+      renderMonthPicker();
+    });
+    document.getElementById('btnPickerNextYear').addEventListener('click', () => {
+      pickerYear++;
+      renderMonthPicker();
+    });
+    document.getElementById('btnPickerThisMonth').addEventListener('click', () => {
+      const n = new Date();
+      const ymKey = `${n.getFullYear()}-${pad2(n.getMonth() + 1)}`;
+      document.getElementById('monthPickerModal').classList.add('hidden');
+      renderCalendarView(ymKey);
+    });
 
     // 기록 상세 모달
     document.getElementById('btnCloseEntryModal').addEventListener('click', closeEntryModal);
     document.getElementById('btnSaveEntryModal').addEventListener('click', saveEntryModal);
     document.getElementById('btnDeleteEntry').addEventListener('click', deleteEntryModal);
     document.getElementById('entryModalAnswerInput').addEventListener('input', updateEntryModalMeta);
+    document.getElementById('entryModalQuestionInput').addEventListener('input', autoResizeQuestionTextarea);
 
     // 검색 모달
     document.getElementById('btnSearchOpen').addEventListener('click', openSearchModal);
