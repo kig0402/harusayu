@@ -1632,7 +1632,45 @@
     };
   }
 
-  const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+  const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+
+  async function discoverGeminiModels(apiKey) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const err = new Error(errData?.error?.message || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const data = await res.json();
+    const models = (data?.models || [])
+      .filter((m) =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) =>
+        name &&
+        !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image)/i.test(name)
+      );
+
+    // flash 계열 우선 정렬 (최신 안정 버전 우선)
+    models.sort((a, b) => {
+      const score = (n) => {
+        let s = 0;
+        if (n.includes('flash')) s += 100;
+        if (!n.includes('lite')) s += 20;
+        if (!n.includes('exp') && !n.includes('preview')) s += 10;
+        if (n.includes('2.5')) s += 5;
+        if (n.includes('3')) s += 6;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    return models.length ? models : FALLBACK_GEMINI_MODELS;
+  }
 
   async function requestGeminiEndpoint(model, apiKey, payload) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -1652,23 +1690,23 @@
   }
 
   async function testGeminiKey(apiKey) {
+    const models = await discoverGeminiModels(apiKey);
     let lastErr = null;
-    for (const model of GEMINI_MODELS) {
+    for (const model of models.slice(0, 5)) {
       try {
         await requestGeminiEndpoint(model, apiKey, {
           contents: [{ parts: [{ text: '안녕' }] }],
-          generationConfig: { maxOutputTokens: 16 }
+          generationConfig: { maxOutputTokens: 256 }
         });
         return model;
       } catch (err) {
         lastErr = err;
-        // API 키 자체가 잘못된 경우에는 다른 모델 시도 불필요
         if (String(err?.message || '').includes('API key not valid') || err?.status === 400 || err?.status === 403) {
           throw err;
         }
       }
     }
-    throw lastErr || new Error('연결 실패');
+    throw lastErr || new Error('사용 가능한 모델이 없습니다.');
   }
 
   function extractGeminiText(data) {
@@ -1730,8 +1768,9 @@
       '}'
     ].join('\n');
 
+    const models = await discoverGeminiModels(cleanKey);
     let lastErr = null;
-    for (const model of GEMINI_MODELS) {
+    for (const model of models.slice(0, 5)) {
       try {
         const data = await requestGeminiEndpoint(model, cleanKey, {
           contents: [{ parts: [{ text: prompt }] }],
