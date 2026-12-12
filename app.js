@@ -722,16 +722,26 @@
   function openEntryModal(dateKey) {
     modalEditingDateKey = dateKey;
     const entry = entries[dateKey];
+    const hasEntry = Boolean(entry && (entry.answer || '').trim());
     const d = parseDateKey(dateKey);
 
     document.getElementById('entryModalDate').textContent = `${formatFullDateKo(dateKey)} (${WEEKDAYS_KO[d.getDay()]})`;
 
-    const defaultQ = getDeterministicQuestionForDate(dateKey);
-    document.getElementById('entryModalCategory').textContent = entry?.category || defaultQ.category || '사유';
+    const qBox = document.querySelector('#entryModal .entry-modal-question-box');
     const qInput = document.getElementById('entryModalQuestionInput');
     const aInput = document.getElementById('entryModalAnswerInput');
 
-    qInput.value = entry?.questionText || defaultQ.text;
+    if (hasEntry && entry.questionText) {
+      qBox?.classList.remove('hidden');
+      document.getElementById('entryModalCategory').textContent = entry.category || '사유';
+      qInput.value = entry.questionText;
+    } else {
+      // 기록이 없는 빈 날짜는 랜덤 질문을 미리 보여주지 않고 제목 영역 숨김
+      qBox?.classList.add('hidden');
+      document.getElementById('entryModalCategory').textContent = '자유';
+      qInput.value = '';
+    }
+
     aInput.value = entry?.answer || '';
     document.getElementById('btnDeleteEntry').classList.toggle('hidden', !entry);
 
@@ -740,7 +750,7 @@
     requestAnimationFrame(autoResizeQuestionTextarea);
 
     // 글쓴 이력이 없는 빈 날짜를 터치했을 때는 키보드가 자동으로 올라오도록 포커스
-    if (!entry || !(entry.answer || '').trim()) {
+    if (!hasEntry) {
       aInput.focus();
       setTimeout(() => aInput.focus(), 60);
     }
@@ -758,7 +768,7 @@
 
   function saveEntryModal() {
     if (!modalEditingDateKey) return;
-    const qText = document.getElementById('entryModalQuestionInput').value.trim() || '오늘의 사유';
+    const qText = document.getElementById('entryModalQuestionInput').value.trim();
     const aText = document.getElementById('entryModalAnswerInput').value;
     const prev = entries[modalEditingDateKey];
 
