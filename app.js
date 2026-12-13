@@ -1539,6 +1539,10 @@
       const cleaned = raw.replace(/\s+/g, '');
       if (!cleaned) return showToast('API 키를 입력해 주세요.');
       localStorage.setItem(STORAGE_AI_KEY, cleaned);
+      try {
+        localStorage.removeItem(STORAGE_AI_MODEL);
+        localStorage.removeItem(STORAGE_AI_BLOCKED);
+      } catch {}
       const status = document.getElementById('settingsAiStatus');
       if (status) status.textContent = 'API 키 연결 확인 중...';
       try {
@@ -1561,6 +1565,10 @@
     });
     document.getElementById('btnClearGeminiKey').addEventListener('click', () => {
       localStorage.removeItem(STORAGE_AI_KEY);
+      try {
+        localStorage.removeItem(STORAGE_AI_MODEL);
+        localStorage.removeItem(STORAGE_AI_BLOCKED);
+      } catch {}
       aiForceEditMode = false;
       document.getElementById('geminiApiKeyInput').value = '';
       updateAiSettingsUI();
@@ -1661,45 +1669,57 @@
     if (clearBtn) clearBtn.classList.toggle('hidden', !key);
   }
 
-  function generateLocalAdvice(question, answer) {
-    const trimmed = answer.trim();
-    const sentences = trimmed.split(/[.!?。\n]+/).map((s) => s.trim()).filter(Boolean);
-    const len = trimmed.length;
-    const avgLen = sentences.length ? Math.round(len / sentences.length) : len;
+  // ===== Gemini 호출 엔진 (모델 자동 탐색 + 실패 모델 기억 + 시간 예산) =====
+  const STORAGE_AI_BLOCKED = 'harusayu-gemini-blocked-v1';
+  const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const AI_TOTAL_BUDGET_MS = 40000;   // 조언 1회에 쓰는 최대 시간
+  const AI_PER_MODEL_TIMEOUT_MS = 20000;
 
-    const goodPoints = [];
-    if (len >= 80) goodPoints.push('짧지 않은 분량으로 자신의 생각을 차분하게 풀어낸 점이 좋습니다.');
-    else goodPoints.push('핵심 생각을 군더더기 없이 담백하게 적어낸 점이 좋습니다.');
-    if (sentences.length >= 2) goodPoints.push('문장이 자연스럽게 이어져 생각의 흐름이 잘 읽힙니다.');
-    if (/느낌|생각|마음|기분|이유/.test(trimmed)) goodPoints.push('내면의 감각이나 이유를 솔직하게 드러낸 대목이 인상적입니다.');
-
-    const improvePoints = [];
-    if (len < 60) {
-      improvePoints.push('지금 문장 뒤에 “왜 그렇게 느꼈을까?” 또는 “구체적으로 어떤 순간이었나?”를 한 문장만 덧붙이면 글이 훨씬 입체적으로 살아납니다.');
-    } else if (avgLen > 55) {
-      improvePoints.push('한 문장이 조금 긴 편이라, 호흡이 긴 문장은 마침표로 두 문장으로 나누면 글의 리듬이 더 또렷해집니다.');
-    } else {
-      improvePoints.push('지금 생각과 대비되는 반대 시선이나, 작은 일상 장면을 하나 덧붙여 보면 에세이 같은 여운이 깊어집니다.');
-    }
-
-    const rewriteTips = [];
-    if (/것 같다|것이다|같다/.test(trimmed)) {
-      rewriteTips.push('‘~인 것 같다’처럼 추측형으로 마무리하기보다 ‘~라고 느낀다’, ‘~일지도 모른다’ 혹은 단정한 서술형으로 바꾸면 문장의 힘이 살아납니다.');
-    } else if (/정말|진짜|너무|많이/.test(trimmed)) {
-      rewriteTips.push('‘정말’, ‘너무’ 같은 강조 부사 대신, 그 감정이 느껴졌던 구체적 장면이나 감각(소리, 온도, 표정 등)을 적으면 훨씬 세련된 표현이 됩니다.');
-    } else {
-      rewriteTips.push('마지막 문장을 질문의 핵심 단어로 다시 한 번 감싸 마무리하면 몽테뉴 에세이처럼 여운이 남는 글이 됩니다.');
-    }
-
-    return {
-      isAi: false,
-      good: goodPoints.join(' '),
-      improve: improvePoints.join(' '),
-      rewrite: rewriteTips.join(' ')
-    };
+  function loadBlockedModels() {
+    const raw = loadJSON(STORAGE_AI_BLOCKED, {});
+    const now = Date.now();
+    const clean = {};
+    Object.entries(raw || {}).forEach(([m, until]) => {
+      if (Number(until) > now) clean[m] = Number(until);
+    });
+    return clean;
   }
 
-  const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  function blockModel(model, ms) {
+    const blocked = loadBlockedModels();
+    blocked[model] = Date.now() + ms;
+    try { localStorage.setItem(STORAGE_AI_BLOCKED, JSON.stringify(blocked)); } catch {}
+  }
+
+  function getPinnedModel() {
+    try { return localStorage.getItem(STORAGE_AI_MODEL) || ''; } catch { return ''; }
+  }
+
+  function setPinnedModel(model) {
+    try {
+      if (model) localStorage.setItem(STORAGE_AI_MODEL, model);
+      else localStorage.removeItem(STORAGE_AI_MODEL);
+    } catch {}
+  }
+
+  // 오류를 사람이 읽을 수 있는 짧은 한국어로 분류
+  function classifyAiError(err) {
+    const msg = String(err?.message || '');
+    const status = err?.status || 0;
+    if (err?.kind === 'timeout') return { kind: 'timeout', text: '응답 지연' };
+    if (err?.kind === 'network') return { kind: 'network', text: '인터넷 연결 오류' };
+    if (/API key not valid|API_KEY_INVALID|permission|PERMISSION_DENIED/i.test(msg) || status === 401 || status === 403) {
+      return { kind: 'key', text: 'API 키가 유효하지 않음' };
+    }
+    if (status === 429 || /quota|RESOURCE_EXHAUSTED|rate limit/i.test(msg)) {
+      return { kind: 'quota', text: '무료 사용량 초과' };
+    }
+    if (status === 404 || /not found|not supported|is not available/i.test(msg)) {
+      return { kind: 'unsupported', text: '이 키로 쓸 수 없는 모델' };
+    }
+    if (status >= 500) return { kind: 'server', text: 'Google 서버 일시 오류' };
+    return { kind: 'other', text: msg.slice(0, 80) || '알 수 없는 오류' };
+  }
 
   async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
     const controller = new AbortController();
@@ -1707,18 +1727,17 @@
     try {
       return await fetch(url, { ...options, signal: controller.signal });
     } catch (err) {
-      if (err?.name === 'AbortError') {
-        throw new Error('응답 시간이 초과되었어요. 잠시 후 다시 시도해 주세요.');
-      }
-      throw err;
+      const e = new Error(err?.name === 'AbortError' ? '응답 시간 초과' : '네트워크 오류');
+      e.kind = err?.name === 'AbortError' ? 'timeout' : 'network';
+      throw e;
     } finally {
       clearTimeout(timer);
     }
   }
 
   async function discoverGeminiModels(apiKey) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetchWithTimeout(url, {}, 8000);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(apiKey)}`;
+    const res = await fetchWithTimeout(url, {}, 10000);
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       const err = new Error(errData?.error?.message || `HTTP ${res.status}`);
@@ -1727,96 +1746,130 @@
     }
     const data = await res.json();
     const models = (data?.models || [])
-      .filter((m) =>
-        Array.isArray(m.supportedGenerationMethods) &&
-        m.supportedGenerationMethods.includes('generateContent')
-      )
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((name) =>
-        name &&
-        !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image|omni|gemma)/i.test(name)
-      );
+      .filter((name) => name && /gemini/i.test(name))
+      .filter((name) => !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image-generation|native-audio)/i.test(name));
 
-    // 검증된 표준 Gemini Flash 모델 우선 정렬
-    models.sort((a, b) => {
-      const score = (n) => {
-        let s = 0;
-        if (/^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n)) s += 200;
-        if (n.includes('flash')) s += 100;
-        if (!n.includes('lite')) s += 15;
-        if (!/(exp|preview|alpha|latest|thinking)/i.test(n)) s += 50;
-        if (n.includes('3')) s += 25;
-        if (n.includes('2.5')) s += 20;
-        if (n.includes('2.0')) s += 10;
-        return s;
-      };
-      return score(b) - score(a);
-    });
-
-    return models.length ? models : FALLBACK_GEMINI_MODELS;
+    // 빠른 텍스트용 Flash 정식 모델 우선, Pro/실험/미리보기는 뒤로
+    const score = (n) => {
+      let s = 0;
+      if (/flash/i.test(n)) s += 100;
+      if (/pro/i.test(n)) s -= 60;            // Pro는 무료 한도가 매우 작거나 0인 경우가 많음
+      if (/(exp|preview|alpha|thinking)/i.test(n)) s -= 40;
+      if (/latest/i.test(n)) s -= 10;
+      if (/lite/i.test(n)) s -= 5;
+      const ver = parseFloat((n.match(/(\d+(?:\.\d+)?)/) || [0, 0])[1]) || 0;
+      s += ver * 4;                            // 최신 버전 약간 우선
+      return s;
+    };
+    models.sort((a, b) => score(b) - score(a));
+    return models;
   }
 
-  async function requestGeminiEndpoint(model, apiKey, payload, timeoutMs = 15000) {
+  async function requestGeminiEndpoint(model, apiKey, payload, timeoutMs = AI_PER_MODEL_TIMEOUT_MS) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetchWithTimeout(
       url,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      },
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
       timeoutMs
     );
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      const msg = errData?.error?.message || `HTTP ${res.status}`;
-      const err = new Error(msg);
+      const err = new Error(errData?.error?.message || `HTTP ${res.status}`);
       err.status = res.status;
       throw err;
     }
-    return res.json();
+    const data = await res.json();
+    const block = data?.promptFeedback?.blockReason;
+    if (block) {
+      const err = new Error(`안전 필터로 차단됨 (${block})`);
+      err.status = 400;
+      throw err;
+    }
+    return data;
   }
 
-  async function testGeminiKey(apiKey) {
-    const models = await discoverGeminiModels(apiKey);
-    let lastErr = null;
-    for (const model of models.slice(0, 4)) {
+  async function buildCandidateModels(apiKey) {
+    const blocked = loadBlockedModels();
+    let discovered = [];
+    try {
+      discovered = await discoverGeminiModels(apiKey);
+    } catch (err) {
+      const c = classifyAiError(err);
+      if (c.kind === 'key') throw err;     // 키 문제는 바로 알림
+      discovered = [];                      // 목록 조회 실패 시 기본 목록으로 시도
+    }
+    const pinned = getPinnedModel();
+    const ordered = Array.from(new Set([
+      ...(pinned ? [pinned] : []),
+      ...discovered,
+      ...(discovered.length ? [] : FALLBACK_GEMINI_MODELS)
+    ]));
+    const usable = ordered.filter((m) => !blocked[m]);
+    // 전부 차단돼 있으면 차단을 무시하고 다시 시도 (시간이 지나 풀렸을 수 있음)
+    return usable.length ? usable : ordered;
+  }
+
+  // 여러 모델을 순서대로 시도하되, 실패 원인별로 빠르게 다음 모델로 넘어감
+  async function runWithModelFallback(apiKey, payload, { maxModels = 6, onTry } = {}) {
+    const started = Date.now();
+    const candidates = await buildCandidateModels(apiKey);
+    const attempts = [];
+
+    for (const model of candidates.slice(0, maxModels)) {
+      const remaining = AI_TOTAL_BUDGET_MS - (Date.now() - started);
+      if (remaining < 3000) break;
+      if (onTry) onTry(model, attempts.length + 1);
       try {
-        await requestGeminiEndpoint(
-          model,
-          apiKey,
-          {
-            contents: [{ parts: [{ text: '안녕' }] }],
-            generationConfig: { maxOutputTokens: 128 }
-          },
-          22000
-        );
-        try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
-        return model;
+        const data = await requestGeminiEndpoint(model, apiKey, payload, Math.min(AI_PER_MODEL_TIMEOUT_MS, remaining));
+        setPinnedModel(model);
+        return { data, model, attempts };
       } catch (err) {
-        lastErr = err;
-        if (String(err?.message || '').includes('API key not valid') || err?.status === 400 || err?.status === 403) {
-          throw err;
+        const c = classifyAiError(err);
+        attempts.push({ model, ...c });
+        if (c.kind === 'key') {
+          const e = new Error('API 키가 유효하지 않아요. 설정에서 키를 다시 입력해 주세요.');
+          e.attempts = attempts;
+          e.kind = 'key';
+          throw e;
+        }
+        if (model === getPinnedModel()) setPinnedModel('');
+        if (c.kind === 'quota') blockModel(model, 3 * 60 * 60 * 1000);          // 3시간 동안 건너뜀
+        else if (c.kind === 'unsupported') blockModel(model, 7 * 24 * 60 * 60 * 1000);
+        else if (c.kind === 'network') {
+          const e = new Error('인터넷 연결을 확인해 주세요.');
+          e.attempts = attempts;
+          e.kind = 'network';
+          throw e;
         }
       }
     }
-    throw lastErr || new Error('사용 가능한 모델이 없습니다.');
+
+    const e = new Error('사용 가능한 Gemini 모델에서 응답을 받지 못했어요.');
+    e.attempts = attempts;
+    e.kind = attempts.every((a) => a.kind === 'quota') && attempts.length ? 'quota' : 'all-failed';
+    throw e;
+  }
+
+  async function testGeminiKey(apiKey) {
+    const { model } = await runWithModelFallback(apiKey, {
+      contents: [{ parts: [{ text: '한 단어로 인사해 주세요.' }] }],
+      generationConfig: { maxOutputTokens: 256 }
+    });
+    return model;
   }
 
   function extractGeminiText(data) {
     const parts = data?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(parts)) return '';
-    // thinking 파트(thought: true)는 제외하고 실제 응답 텍스트만 결합
     const nonThought = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('\n');
     if (nonThought.trim()) return nonThought;
     return parts.map((p) => p.text || '').join('\n');
   }
 
   function parseAdviceJson(rawText) {
-    const cleaned = String(rawText || '')
-      .replace(/```json\s*/gi, '')
-      .replace(/```/g, '')
-      .trim();
+    const cleaned = String(rawText || '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
     if (start !== -1 && end > start) {
@@ -1832,116 +1885,107 @@
         }
       } catch {}
     }
-    // JSON 파싱이 안 된 경우에도 원문 응답을 그대로 보여줌
     if (cleaned.length > 0) {
-      return {
-        isAi: true,
-        good: cleaned,
-        improve: '위 조언을 바탕으로 문장을 조금 더 다듬어 보세요.',
-        rewrite: '마음에 와닿은 부분을 골라 한 번 더 소리 내어 읽어보시면 좋습니다.'
-      };
+      // JSON이 아니어도 AI가 실제로 쓴 내용을 그대로 보여줌 (가짜 문구 덧붙이지 않음)
+      return { isAi: true, good: cleaned, improve: '', rewrite: '' };
     }
     throw new Error('AI 응답이 비어 있습니다.');
   }
 
-  async function callGeminiAdvice(question, answer, apiKey) {
+  async function callGeminiAdvice(question, answer, apiKey, onTry) {
     const cleanKey = String(apiKey || '').replace(/\s+/g, '');
     const prompt = [
       '당신은 따뜻하고 통찰력 있는 한국어 에세이 편집자입니다.',
       '사용자가 하루에 하나씩 가벼운 철학적 질문에 답하며 글쓰기 연습을 하고 있습니다.',
-      '아래 질문과 사용자의 글을 읽고, 부담스럽지 않으면서도 실질적인 글쓰기 조언을 한국어로 작성해 주세요.',
+      '아래 질문과 사용자의 글을 꼼꼼히 읽고, 반드시 이 글의 실제 내용과 문장을 근거로 한국어 조언을 작성하세요.',
+      '일반론이나 다른 글에도 해당될 법한 말은 피하고, 사용자의 표현을 직접 인용해 짚어 주세요.',
       '',
       `[오늘의 질문] ${question}`,
       `[사용자의 글] ${answer}`,
       '',
-      '반드시 아래 3개 키를 가진 JSON으로만 답하세요 (마크다운 코드블록 없이 순수 JSON):',
+      '반드시 아래 3개 키를 가진 JSON 객체 하나만 출력하세요 (코드블록 없이):',
       '{',
-      '  "good": "이 글에서 좋았던 점, 시선, 솔직함 (2~3문장)",',
-      '  "improve": "조금 보완하거나 더 펼쳐보면 좋을 부분 (2~3문장)",',
-      '  "rewrite": "원문의 구체적인 문장이나 표현을 1~2개 짚어, 이런 표현보다는 이렇게 써보면 어떨까 하는 Before -> After 제안 (2~3문장)"',
+      '  "good": "이 글에서 좋았던 점 — 실제 문장/표현을 인용하며 2~3문장",',
+      '  "improve": "보완하거나 더 펼쳐보면 좋을 부분 — 구체적으로 2~3문장",',
+      '  "rewrite": "원문 문장 1~2개를 골라 \\"원문\\" → \\"수정 제안\\" 형식으로 보여주고 이유를 한 문장"',
       '}'
     ].join('\n');
 
-    const cachedModel = (() => {
-      try {
-        const m = localStorage.getItem(STORAGE_AI_MODEL) || '';
-        return /(omni|gemma)/i.test(m) ? '' : m;
-      } catch { return ''; }
-    })();
-    const discovered = await discoverGeminiModels(cleanKey);
-    const models = Array.from(new Set([
-      ...(cachedModel && discovered.includes(cachedModel) ? [cachedModel] : []),
-      ...discovered
-    ]));
-
-    let lastErr = null;
-    for (const model of models.slice(0, 4)) {
-      try {
-        const data = await requestGeminiEndpoint(
-          model,
-          cleanKey,
-          {
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.7 }
-          },
-          15000
-        );
-        try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
-        const rawText = extractGeminiText(data);
-        const parsed = parseAdviceJson(rawText);
-        parsed.model = model;
-        return parsed;
-      } catch (err) {
-        lastErr = err;
-        if (String(err?.message || '').includes('API key not valid') || err?.status === 403) {
-          throw err;
-        }
-        if (model === cachedModel) {
-          try { localStorage.removeItem(STORAGE_AI_MODEL); } catch {}
-        }
-      }
-    }
-    throw lastErr || new Error('AI 응답을 가져오지 못했습니다.');
+    const { data, model } = await runWithModelFallback(
+      cleanKey,
+      {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+      },
+      { onTry }
+    );
+    const parsed = parseAdviceJson(extractGeminiText(data));
+    parsed.model = model;
+    return parsed;
   }
 
-  function renderAdviceResult(result, noticeMsg = '', isFromSaved = false) {
+  function renderAdviceResult(result, isFromSaved = false) {
     const body = document.getElementById('adviceModalBody');
-    let bannerHtml = '';
-    if (!result.isAi) {
-      bannerHtml = `<div class="advice-banner">${
-        noticeMsg
-          ? escapeHtml(noticeMsg)
-          : '현재 기본 글쓰기 분석 모드입니다. 아래 <b>API 키 설정</b>에서 무료 Gemini 키를 연결하면 AI가 내 글의 문맥을 읽고 맞춤 문장 다듬기까지 제안해 줍니다.'
-      }</div>`;
-    } else if (isFromSaved && result.savedAt) {
-      bannerHtml = `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)}) · 새로 받으려면 아래 <b>다시 조언 받기</b>를 누르세요.</div>`;
-    }
+    const bannerHtml = isFromSaved && result.savedAt
+      ? `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)}) · 새로 받으려면 아래 <b>다시 조언 받기</b>를 누르세요.</div>`
+      : '';
+    const section = (title, text) =>
+      text && String(text).trim()
+        ? `<section class="advice-section"><h4 class="advice-section-title">${title}</h4><p class="advice-section-text">${escapeHtml(text)}</p></section>`
+        : '';
+    const hasStructured = result.improve || result.rewrite;
 
     body.innerHTML = `
       ${bannerHtml}
-      <section class="advice-section">
-        <h4 class="advice-section-title">👍 좋았던 점</h4>
-        <p class="advice-section-text">${escapeHtml(result.good)}</p>
-      </section>
-      <section class="advice-section">
-        <h4 class="advice-section-title">💡 보완하면 좋을 점</h4>
-        <p class="advice-section-text">${escapeHtml(result.improve)}</p>
-      </section>
-      <section class="advice-section">
-        <h4 class="advice-section-title">✍️ 이런 표현은 어떨까요?</h4>
-        <p class="advice-section-text">${escapeHtml(result.rewrite)}</p>
-      </section>
+      ${hasStructured ? section('👍 좋았던 점', result.good) : section('✨ AI 조언', result.good)}
+      ${section('💡 보완하면 좋을 점', result.improve)}
+      ${section('✍️ 이런 표현은 어떨까요?', result.rewrite)}
+      ${result.model ? `<p class="advice-model-note">모델: ${escapeHtml(result.model)}</p>` : ''}
+    `;
+  }
+
+  function renderAdviceError(err) {
+    const body = document.getElementById('adviceModalBody');
+    let title = 'AI 조언을 받지 못했어요';
+    let desc = '잠시 후 아래 <b>다시 조언 받기</b>를 눌러 주세요.';
+    if (err?.kind === 'key') {
+      title = 'API 키를 확인해 주세요';
+      desc = '키가 만료되었거나 잘못 입력된 것 같아요. 아래 <b>API 키 설정</b>에서 다시 입력해 주세요.';
+    } else if (err?.kind === 'network') {
+      title = '인터넷 연결을 확인해 주세요';
+      desc = 'Wi-Fi/데이터 연결 상태를 확인한 뒤 다시 시도해 주세요.';
+    } else if (err?.kind === 'quota') {
+      title = '오늘 무료 사용량을 모두 썼어요';
+      desc = 'Gemini 무료 키는 모델별로 하루/분당 사용 한도가 있어요. 잠시 후(분당 한도) 또는 내일(일일 한도) 다시 시도해 주세요.';
+    }
+    const attempts = Array.isArray(err?.attempts) ? err.attempts : [];
+    const detail = attempts.length
+      ? `<ul class="advice-attempts">${attempts.map((a) => `<li><code>${escapeHtml(a.model)}</code> — ${escapeHtml(a.text)}</li>`).join('')}</ul>`
+      : '';
+    body.innerHTML = `
+      <div class="advice-error-card">
+        <p class="advice-error-title">⚠️ ${title}</p>
+        <p class="advice-error-desc">${desc}</p>
+        ${detail}
+      </div>
+    `;
+  }
+
+  function renderAdviceNeedKey() {
+    const body = document.getElementById('adviceModalBody');
+    body.innerHTML = `
+      <div class="advice-error-card">
+        <p class="advice-error-title">🔑 Gemini API 키가 필요해요</p>
+        <p class="advice-error-desc">AI가 내 글을 직접 읽고 조언하려면 무료 Gemini API 키를 연결해야 해요. 아래 <b>API 키 설정</b>을 눌러 주세요.</p>
+      </div>
     `;
   }
 
   function getSavedAdvice(dateKey) {
-    if (entries[dateKey]?.advice && (entries[dateKey].advice.good || entries[dateKey].advice.rewrite)) {
-      return entries[dateKey].advice;
-    }
+    const fromEntry = entries[dateKey]?.advice;
+    if (fromEntry && fromEntry.isAi && (fromEntry.good || fromEntry.rewrite)) return fromEntry;
     const cached = loadJSON(STORAGE_ADVICE_CACHE_KEY, null);
-    if (cached && cached.date === dateKey && cached.advice) {
-      return cached.advice;
-    }
+    if (cached && cached.date === dateKey && cached.advice && cached.advice.isAi) return cached.advice;
     return null;
   }
 
@@ -1960,6 +2004,7 @@
   }
 
   let adviceContext = null;
+  let adviceInFlight = false;
 
   async function openAdviceModalFor(dateKey, questionText, answerText, forceRefresh = false) {
     const answer = String(answerText || '').trim();
@@ -1967,40 +2012,49 @@
       showToast('조언을 받으려면 생각을 10자 이상 적어주세요.');
       return;
     }
+    if (adviceInFlight) return; // 중복 클릭으로 요청이 여러 번 나가 사용량을 낭비하지 않도록
 
-    // 오늘 탭에서 방금 입력한 글이 아직 entries에 반영 전이라면 먼저 저장해 조언이 함께 보관되도록 보장
-    if (dateKey === toDateKey(new Date()) && !entries[dateKey]) {
+    // 오늘 글이 아직 저장 전이면 먼저 저장 → 조언이 그 날짜 기록에 확실히 붙도록
+    if (dateKey === toDateKey(new Date())) {
+      clearTimeout(autosaveTimer);
       saveTodayAnswer(false);
     }
 
     adviceContext = { dateKey, questionText, answerText: answer };
-    const modal = document.getElementById('adviceModal');
-    const body = document.getElementById('adviceModalBody');
-    modal.classList.remove('hidden');
+    document.getElementById('adviceModal').classList.remove('hidden');
+
+    const saved = !forceRefresh ? getSavedAdvice(dateKey) : null;
+    if (saved) {
+      renderAdviceResult(saved, true);
+      return;
+    }
 
     const apiKey = getGeminiKey();
-    const saved = !forceRefresh ? getSavedAdvice(dateKey) : null;
-
-    // 이미 해당 날짜에 받은 조언이 있으면 그대로 표시
-    if (saved && (saved.isAi || !apiKey)) {
-      renderAdviceResult(saved, '', true);
-      return;
-    }
-
     if (!apiKey) {
-      const localResult = saveAdviceForDate(dateKey, generateLocalAdvice(questionText, answer));
-      renderAdviceResult(localResult);
+      renderAdviceNeedKey();
       return;
     }
 
-    body.innerHTML = '<div class="advice-loading">✨ AI가 그날의 사유를 읽고<br/>맞춤 글쓰기 조언을 정리하고 있어요...</div>';
+    const body = document.getElementById('adviceModalBody');
+    const setLoading = (model, n) => {
+      body.innerHTML = `<div class="advice-loading">✨ AI가 그날의 사유를 읽고<br/>맞춤 글쓰기 조언을 정리하고 있어요...${
+        model ? `<br/><small class="advice-model-note">${n > 1 ? `다른 모델로 재시도 중 (${n}) · ` : ''}${escapeHtml(model)}</small>` : ''
+      }</div>`;
+    };
+    setLoading('', 1);
+
+    const retryBtn = document.getElementById('btnAdviceRetry');
+    adviceInFlight = true;
+    if (retryBtn) retryBtn.disabled = true;
     try {
-      const aiResult = await callGeminiAdvice(questionText, answer, apiKey);
+      const aiResult = await callGeminiAdvice(questionText, answer, apiKey, setLoading);
       const savedResult = saveAdviceForDate(dateKey, aiResult);
       renderAdviceResult(savedResult);
     } catch (err) {
-      const localFallback = generateLocalAdvice(questionText, answer);
-      renderAdviceResult(localFallback, `AI 호출에 실패해 기본 분석을 보여드립니다. (${err?.message || '오류'})`);
+      renderAdviceError(err);
+    } finally {
+      adviceInFlight = false;
+      if (retryBtn) retryBtn.disabled = false;
     }
   }
 
