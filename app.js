@@ -5,6 +5,7 @@
   const STORAGE_SETTINGS_KEY = 'harusayu-settings-v1';
   const STORAGE_TODAY_Q_KEY = 'harusayu-today-q-v1';
   const STORAGE_AI_KEY = 'harusayu-gemini-key-v1';
+  const STORAGE_AI_MODEL = 'harusayu-gemini-model-v1';
   const STORAGE_ADVICE_CACHE_KEY = 'harusayu-advice-v1';
   const FB_PENDING_KEY = 'harusayu-fb-pending-v1';
 
@@ -1686,9 +1687,24 @@
 
   const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error('응답 시간이 초과되었어요. 잠시 후 다시 시도해 주세요.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function discoverGeminiModels(apiKey) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, {}, 8000);
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       const err = new Error(errData?.error?.message || `HTTP ${res.status}`);
@@ -1707,15 +1723,15 @@
         !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image)/i.test(name)
       );
 
-    // flash 계열 우선 정렬 (최신 안정 버전 우선)
+    // 빠르고 안정적인 flash 정식 모델 최우선 정렬
     models.sort((a, b) => {
       const score = (n) => {
         let s = 0;
         if (n.includes('flash')) s += 100;
-        if (!n.includes('lite')) s += 20;
-        if (!n.includes('exp') && !n.includes('preview')) s += 10;
-        if (n.includes('2.5')) s += 5;
-        if (n.includes('3')) s += 6;
+        if (!n.includes('lite')) s += 15;
+        if (!/(exp|preview|alpha|latest|thinking)/i.test(n)) s += 50;
+        if (n.includes('2.5')) s += 10;
+        if (n.includes('2.0')) s += 5;
         return s;
       };
       return score(b) - score(a);
@@ -1724,13 +1740,17 @@
     return models.length ? models : FALLBACK_GEMINI_MODELS;
   }
 
-  async function requestGeminiEndpoint(model, apiKey, payload) {
+  async function requestGeminiEndpoint(model, apiKey, payload, timeoutMs = 15000) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      },
+      timeoutMs
+    );
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       const msg = errData?.error?.message || `HTTP ${res.status}`;
@@ -1744,12 +1764,18 @@
   async function testGeminiKey(apiKey) {
     const models = await discoverGeminiModels(apiKey);
     let lastErr = null;
-    for (const model of models.slice(0, 5)) {
+    for (const model of models.slice(0, 4)) {
       try {
-        await requestGeminiEndpoint(model, apiKey, {
-          contents: [{ parts: [{ text: '안녕' }] }],
-          generationConfig: { maxOutputTokens: 256 }
-        });
+        await requestGeminiEndpoint(
+          model,
+          apiKey,
+          {
+            contents: [{ parts: [{ text: '안녕' }] }],
+            generationConfig: { maxOutputTokens: 128 }
+          },
+          10000
+        );
+        try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
         return model;
       } catch (err) {
         lastErr = err;
@@ -1820,22 +1846,40 @@
       '}'
     ].join('\n');
 
-    const models = await discoverGeminiModels(cleanKey);
+    const cachedModel = (() => {
+      try { return localStorage.getItem(STORAGE_AI_MODEL) || ''; } catch { return ''; }
+    })();
+    const models = cachedModel
+      ? [cachedModel, ...FALLBACK_GEMINI_MODELS.filter((m) => m !== cachedModel)]
+      : await discoverGeminiModels(cleanKey);
+
     let lastErr = null;
-    for (const model of models.slice(0, 5)) {
+    for (const model of models.slice(0, 3)) {
       try {
-        const data = await requestGeminiEndpoint(model, cleanKey, {
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.7
-          }
-        });
+        // 2.5 계열에서 thinking 지연 방지를 위해 thinkingBudget: 0 우선 시도
+        const genCfg = model.includes('2.5')
+          ? { temperature: 0.7, thinkingConfig: { thinkingBudget: 0 } }
+          : { temperature: 0.7 };
+        const data = await requestGeminiEndpoint(
+          model,
+          cleanKey,
+          {
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: genCfg
+          },
+          15000
+        );
+        try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
         const rawText = extractGeminiText(data);
         return parseAdviceJson(rawText);
       } catch (err) {
         lastErr = err;
-        if (String(err?.message || '').includes('API key not valid') || err?.status === 400 || err?.status === 403) {
+        if (String(err?.message || '').includes('API key not valid') || err?.status === 403) {
           throw err;
+        }
+        // 캐시된 모델이 실패하면 다음에는 재탐색하도록 초기화
+        if (model === cachedModel) {
+          try { localStorage.removeItem(STORAGE_AI_MODEL); } catch {}
         }
       }
     }
