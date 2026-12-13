@@ -1723,7 +1723,7 @@
         !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image|omni|gemma)/i.test(name)
       );
 
-    // 검증된 표준 Gemini Flash 모델 최우선 정렬
+    // 검증된 표준 Gemini Flash 모델 우선 정렬
     models.sort((a, b) => {
       const score = (n) => {
         let s = 0;
@@ -1731,6 +1731,7 @@
         if (n.includes('flash')) s += 100;
         if (!n.includes('lite')) s += 15;
         if (!/(exp|preview|alpha|latest|thinking)/i.test(n)) s += 50;
+        if (n.includes('3')) s += 25;
         if (n.includes('2.5')) s += 20;
         if (n.includes('2.0')) s += 10;
         return s;
@@ -1853,38 +1854,34 @@
         return /(omni|gemma)/i.test(m) ? '' : m;
       } catch { return ''; }
     })();
-    const discovered = cachedModel ? [] : await discoverGeminiModels(cleanKey);
+    const discovered = await discoverGeminiModels(cleanKey);
     const models = Array.from(new Set([
-      ...(cachedModel ? [cachedModel] : []),
-      ...FALLBACK_GEMINI_MODELS,
+      ...(cachedModel && discovered.includes(cachedModel) ? [cachedModel] : []),
       ...discovered
     ]));
 
     let lastErr = null;
-    for (const model of models.slice(0, 6)) {
+    for (const model of models.slice(0, 4)) {
       try {
-        // 2.5 계열에서 thinking 지연 방지를 위해 thinkingBudget: 0 우선 시도
-        const genCfg = model.includes('2.5')
-          ? { temperature: 0.7, thinkingConfig: { thinkingBudget: 0 } }
-          : { temperature: 0.7 };
         const data = await requestGeminiEndpoint(
           model,
           cleanKey,
           {
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: genCfg
+            generationConfig: { temperature: 0.7 }
           },
-          22000
+          15000
         );
         try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
         const rawText = extractGeminiText(data);
-        return parseAdviceJson(rawText);
+        const parsed = parseAdviceJson(rawText);
+        parsed.model = model;
+        return parsed;
       } catch (err) {
         lastErr = err;
         if (String(err?.message || '').includes('API key not valid') || err?.status === 403) {
           throw err;
         }
-        // 캐시된 모델이 실패하면 다음에는 재탐색하도록 초기화
         if (model === cachedModel) {
           try { localStorage.removeItem(STORAGE_AI_MODEL); } catch {}
         }
@@ -1955,6 +1952,11 @@
     if (answer.length < 10) {
       showToast('조언을 받으려면 생각을 10자 이상 적어주세요.');
       return;
+    }
+
+    // 오늘 탭에서 방금 입력한 글이 아직 entries에 반영 전이라면 먼저 저장해 조언이 함께 보관되도록 보장
+    if (dateKey === toDateKey(new Date()) && !entries[dateKey]) {
+      saveTodayAnswer(false);
     }
 
     adviceContext = { dateKey, questionText, answerText: answer };
