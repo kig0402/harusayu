@@ -1672,8 +1672,8 @@
   // ===== Gemini 호출 엔진 (모델 자동 탐색 + 실패 모델 기억 + 시간 예산) =====
   const STORAGE_AI_BLOCKED = 'harusayu-gemini-blocked-v1';
   const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-  const AI_TOTAL_BUDGET_MS = 40000;   // 조언 1회에 쓰는 최대 시간
-  const AI_PER_MODEL_TIMEOUT_MS = 20000;
+  const AI_TOTAL_BUDGET_MS = 60000;   // 조언 1회에 쓰는 최대 시간
+  const AI_PER_MODEL_TIMEOUT_MS = 35000;
 
   function loadBlockedModels() {
     const raw = loadJSON(STORAGE_AI_BLOCKED, {});
@@ -1749,18 +1749,18 @@
       .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map((m) => String(m.name || '').replace(/^models\//, ''))
       .filter((name) => name && /gemini/i.test(name))
-      .filter((name) => !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image-generation|native-audio)/i.test(name));
+      .filter((name) => !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image|omni)/i.test(name));
 
-    // 빠른 텍스트용 Flash 정식 모델 우선, Pro/실험/미리보기는 뒤로
+    // 무료 티어에서 빠르고 한도가 넉넉한 Flash / Flash-Lite 정식 모델 최우선
     const score = (n) => {
       let s = 0;
       if (/flash/i.test(n)) s += 100;
+      if (/lite/i.test(n)) s += 20;           // lite 모델은 무료 한도가 넉넉하고 응답이 매우 빠름
       if (/pro/i.test(n)) s -= 60;            // Pro는 무료 한도가 매우 작거나 0인 경우가 많음
       if (/(exp|preview|alpha|thinking)/i.test(n)) s -= 40;
       if (/latest/i.test(n)) s -= 10;
-      if (/lite/i.test(n)) s -= 5;
       const ver = parseFloat((n.match(/(\d+(?:\.\d+)?)/) || [0, 0])[1]) || 0;
-      s += ver * 4;                            // 최신 버전 약간 우선
+      s += ver * 4;
       return s;
     };
     models.sort((a, b) => score(b) - score(a));
@@ -1812,7 +1812,7 @@
   }
 
   // 여러 모델을 순서대로 시도하되, 실패 원인별로 빠르게 다음 모델로 넘어감
-  async function runWithModelFallback(apiKey, payload, { maxModels = 6, onTry } = {}) {
+  async function runWithModelFallback(apiKey, payload, { maxModels = 15, onTry } = {}) {
     const started = Date.now();
     const candidates = await buildCandidateModels(apiKey);
     const attempts = [];
