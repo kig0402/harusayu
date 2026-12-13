@@ -1774,7 +1774,7 @@
             contents: [{ parts: [{ text: '안녕' }] }],
             generationConfig: { maxOutputTokens: 128 }
           },
-          10000
+          22000
         );
         try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
         return model;
@@ -1874,7 +1874,7 @@
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: genCfg
           },
-          15000
+          22000
         );
         try { localStorage.setItem(STORAGE_AI_MODEL, model); } catch {}
         const rawText = extractGeminiText(data);
