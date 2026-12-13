@@ -1981,3 +1981,36 @@ body.kb-open .editor-bottom-bar {
   line-height: 1.6;
   color: var(--text-muted);
 }
+
+/* 통계 연도 필터 칩 */
+.stats-year-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+
+.stats-year-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.stats-year-chip {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.stats-year-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+}

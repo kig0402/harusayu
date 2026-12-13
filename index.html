@@ -11,13 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.5.1" />
+  <link rel="stylesheet" href="styles.css?v=1.5.2" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.5.1" defer></script>
-  <script src="app.js?v=1.5.1" defer></script>
+  <script src="questions.js?v=1.5.2" defer></script>
+  <script src="app.js?v=1.5.2" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -150,9 +150,10 @@
       <!-- ==================== 3. 통계 탭 ==================== -->
       <section id="tabStats" class="tab-panel" aria-label="통계">
         <div class="settings-container">
-          <!-- 글쓰기 통계 요약 (설정에서 이동) -->
+          <!-- 글쓰기 통계 요약 (총 누적 / 연도별 구분) -->
           <div class="settings-card stats-card">
             <h3 class="settings-card-title">나의 글쓰기 여정</h3>
+            <div id="statsYearTabs" class="stats-year-tabs" role="tablist" aria-label="통계 기간 선택"></div>
             <div class="stats-grid">
               <div class="stat-item">
                 <span id="statTotalDays" class="stat-value">0</span>
@@ -160,7 +161,7 @@
               </div>
               <div class="stat-item">
                 <span id="statStreak" class="stat-value">0</span>
-                <span class="stat-label">연속 일수</span>
+                <span id="statStreakLabel" class="stat-label">연속 일수</span>
               </div>
               <div class="stat-item">
                 <span id="statTotalChars" class="stat-value">0</span>
@@ -175,7 +176,7 @@
 
           <!-- AI 고득점 TOP 5 -->
           <div class="settings-card">
-            <h3 class="settings-card-title">🏆 AI 평가 고득점 TOP 5</h3>
+            <h3 id="top5Title" class="settings-card-title">🏆 AI 평가 고득점 TOP 5</h3>
             <div id="top5List" class="top5-list"></div>
           </div>
         </div>

@@ -901,28 +901,101 @@
   }
 
   // ---------------- 통계 & 테마 설정 ----------------
+  let selectedStatsYear = 'all'; // 'all' (누적) 또는 '2026' 등 연도 문자열
+
+  function calcMaxStreakInList(list) {
+    if (!list.length) return 0;
+    const sortedAsc = [...new Set(list.map((e) => e.date))].sort();
+    let maxS = 1;
+    let curS = 1;
+    for (let i = 1; i < sortedAsc.length; i++) {
+      const prev = parseDateKey(sortedAsc[i - 1]);
+      const curr = parseDateKey(sortedAsc[i]);
+      const diffDays = Math.round((curr - prev) / 86400000);
+      if (diffDays === 1) {
+        curS++;
+        if (curS > maxS) maxS = curS;
+      } else {
+        curS = 1;
+      }
+    }
+    return maxS;
+  }
+
   function updateStats() {
-    const list = getSortedEntries();
+    const allList = getSortedEntries();
+
+    // 연도 목록 구성 (올해 + 기록이 존재하는 모든 연도, 내림차순)
+    const yearSet = new Set([String(new Date().getFullYear())]);
+    allList.forEach((e) => {
+      if (e.date && e.date.length >= 4) yearSet.add(e.date.slice(0, 4));
+    });
+    const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+    if (selectedStatsYear !== 'all' && !yearSet.has(selectedStatsYear)) {
+      selectedStatsYear = 'all';
+    }
+
+    // 상단 연도 선택 칩 렌더링
+    const tabsEl = document.getElementById('statsYearTabs');
+    if (tabsEl) {
+      const chips = [
+        { key: 'all', label: '전체 누적' },
+        ...years.map((y) => ({ key: y, label: `${y}년` }))
+      ];
+      tabsEl.innerHTML = chips
+        .map(
+          (c) =>
+            `<button type="button" class="stats-year-chip ${selectedStatsYear === c.key ? 'active' : ''}" data-year="${c.key}">${c.label}</button>`
+        )
+        .join('');
+      tabsEl.querySelectorAll('.stats-year-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedStatsYear = btn.dataset.year;
+          updateStats();
+        });
+      });
+    }
+
+    const list =
+      selectedStatsYear === 'all'
+        ? allList
+        : allList.filter((e) => e.date.startsWith(`${selectedStatsYear}-`));
+
     const totalDays = list.length;
     const totalChars = list.reduce((sum, e) => sum + (e.answer || '').trim().length, 0);
 
-    // 연속 일수 계산 (오늘 또는 어제부터 거슬러 올라감)
+    // 전체 누적: 현재 연속 일수 / 특정 연도: 해당 연도 최장 연속 일수
     let streak = 0;
-    const dateSet = new Set(list.map((e) => e.date));
-    const cursor = new Date();
-    if (!dateSet.has(toDateKey(cursor))) {
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    while (dateSet.has(toDateKey(cursor))) {
-      streak++;
-      cursor.setDate(cursor.getDate() - 1);
+    const streakLabelEl = document.getElementById('statStreakLabel');
+    if (selectedStatsYear === 'all') {
+      const dateSet = new Set(allList.map((e) => e.date));
+      const cursor = new Date();
+      if (!dateSet.has(toDateKey(cursor))) {
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      while (dateSet.has(toDateKey(cursor))) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      if (streakLabelEl) streakLabelEl.textContent = '연속 일수';
+    } else {
+      streak = calcMaxStreakInList(list);
+      if (streakLabelEl) streakLabelEl.textContent = '최장 연속';
     }
 
     document.getElementById('statTotalDays').textContent = String(totalDays);
     document.getElementById('statStreak').textContent = `${streak}일`;
     document.getElementById('statTotalChars').textContent = totalChars.toLocaleString();
 
-    // AI 평가 점수 통계 & TOP 5 랭킹
+    // AI 평가 점수 통계 & TOP 5 랭킹 (선택된 기간 기준)
+    const top5TitleEl = document.getElementById('top5Title');
+    if (top5TitleEl) {
+      top5TitleEl.textContent =
+        selectedStatsYear === 'all'
+          ? '🏆 AI 평가 고득점 TOP 5 (전체)'
+          : `🏆 ${selectedStatsYear}년 고득점 TOP 5`;
+    }
+
     const scored = list
       .filter((e) => e.advice && typeof e.advice.score === 'number' && !Number.isNaN(e.advice.score))
       .sort((a, b) => b.advice.score - a.advice.score || (a.date < b.date ? 1 : -1));
