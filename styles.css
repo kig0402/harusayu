@@ -1094,24 +1094,28 @@ html, body {
 .bottom-nav-btn {
   background: transparent;
   border: none;
-  height: 52px;
+  height: 50px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 2px 0;
+  gap: 3px;
+  padding: 0;
+  margin: 0;
   color: var(--text-secondary);
   font-size: 11px;
+  line-height: 1.1;
   font-weight: 600;
   cursor: pointer;
 }
 
 .bottom-nav-btn svg {
+  display: block;
   padding: 3px 13px;
   width: 48px;
   height: 26px;
   border-radius: 13px;
+  flex-shrink: 0;
   transition: background 0.15s, color 0.15s;
 }
 
@@ -1633,4 +1637,119 @@ body.kb-open .editor-bottom-bar {
   color: var(--text-secondary);
   font-size: 14.5px;
   line-height: 1.6;
+}
+
+/* ==================== 글쓰기 알림 설정 ==================== */
+.advice-backdrop {
+  z-index: 120;
+}
+
+.settings-card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.btn-add-sm {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  border: none;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.reminder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.reminder-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 6px 2px;
+}
+
+.reminder-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-muted);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.reminder-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.reminder-time {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.reminder-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.reminder-toggle {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: var(--border);
+  cursor: pointer;
+  transition: background 0.15s;
+  padding: 0;
+}
+
+.reminder-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  transition: transform 0.15s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+
+.reminder-toggle.on {
+  background: var(--primary);
+}
+
+.reminder-toggle.on::after {
+  transform: translateX(18px);
+}
+
+.reminder-del-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 15px;
+  padding: 4px 6px;
+  cursor: pointer;
 }

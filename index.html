@@ -11,13 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.3.4" />
+  <link rel="stylesheet" href="styles.css?v=1.4.0" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.3.4" defer></script>
-  <script src="app.js?v=1.3.4" defer></script>
+  <script src="questions.js?v=1.4.0" defer></script>
+  <script src="app.js?v=1.4.0" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -102,7 +102,6 @@
               </div>
               <div class="editor-btn-group">
                 <button id="btnAdviceToday" class="btn-advice-sm" type="button">조언</button>
-                <button id="btnClearToday" class="btn-ghost-sm hidden" type="button">지우기</button>
                 <button id="btnSaveToday" class="btn-primary-sm" type="button">저장하기</button>
               </div>
             </div>
@@ -200,6 +199,18 @@
                 <button type="button" data-size="lg">크게</button>
               </div>
             </div>
+          </div>
+
+          <!-- 글쓰기 알림 설정 -->
+          <div class="settings-card">
+            <div class="settings-card-header-row">
+              <h3 class="settings-card-title" style="margin: 0;">글쓰기 알림</h3>
+              <button id="btnAddReminder" class="btn-add-sm" type="button">+ 추가</button>
+            </div>
+            <p class="settings-desc" style="margin-top: 8px;">
+              매일 정해진 시간에 하루사유 글쓰기 알림을 받을 수 있습니다.
+            </p>
+            <div id="reminderList" class="reminder-list"></div>
           </div>
 
           <!-- AI 글쓰기 조언 설정 -->
@@ -341,7 +352,10 @@
       </div>
       <div class="modal-footer">
         <span id="entryModalMeta" class="entry-modal-meta">0자</span>
-        <button id="btnSaveEntryModal" class="btn-primary-sm" type="button">저장</button>
+        <div class="editor-btn-group">
+          <button id="btnAdviceEntryModal" class="btn-advice-sm" type="button">조언</button>
+          <button id="btnSaveEntryModal" class="btn-primary-sm" type="button">저장</button>
+        </div>
       </div>
     </div>
   </div>
@@ -415,8 +429,22 @@
     </div>
   </div>
 
+  <!-- ==================== 모달: 글쓰기 알림 추가 ==================== -->
+  <div id="reminderModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="글쓰기 알림 추가">
+    <div class="modal-dialog">
+      <h3 class="dialog-title">글쓰기 알림 추가</h3>
+      <p class="dialog-desc">알림을 받을 시간을 선택해 주세요.</p>
+      <input id="reminderTimeInput" class="dialog-input" type="time" value="21:30" />
+      <input id="reminderLabelInput" class="dialog-input" type="text" placeholder="메모 (예: 잠들기 전 사유)" maxlength="30" />
+      <div class="dialog-actions">
+        <button id="btnCancelReminder" class="btn-ghost-sm" type="button">취소</button>
+        <button id="btnConfirmReminder" class="btn-primary-sm" type="button">추가</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 모달: AI 글쓰기 조언 ==================== -->
-  <div id="adviceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="AI 글쓰기 조언">
+  <div id="adviceModal" class="modal-backdrop advice-backdrop hidden" role="dialog" aria-modal="true" aria-label="AI 글쓰기 조언">
     <div class="modal-sheet entry-sheet">
       <div class="modal-header">
         <span class="modal-date-title">✨ AI 글쓰기 조언</span>

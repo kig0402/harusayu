@@ -1,4 +1,4 @@
-const CACHE_NAME = 'harusayu-v1.3.4';
+const CACHE_NAME = 'harusayu-v1.4.0';
 const ASSETS = [
   './',
   './index.html',

@@ -1,8 +1,10 @@
 package com.harusayu.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -22,6 +24,7 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -40,6 +43,8 @@ class MainActivity : AppCompatActivity() {
         fileUploadCallback = null
         if (uri != null) cb?.onReceiveValue(arrayOf(uri)) else cb?.onReceiveValue(null)
     }
+
+    private val notifPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,6 +166,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class DownloadBridge {
+        @JavascriptInterface
+        fun syncReminders(jsonStr: String) {
+            runOnUiThread {
+                ReminderScheduler.ensureChannel(this@MainActivity)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    jsonStr.trim() != "[]" &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                ReminderScheduler.saveAndScheduleAll(this@MainActivity, jsonStr)
+            }
+        }
+
         @JavascriptInterface
         fun saveToDownloads(fileName: String, content: String): String {
             return try {

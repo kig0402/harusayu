@@ -59,9 +59,10 @@
   // ---------------- 상태 ----------------
   let entries = loadJSON(STORAGE_ENTRIES_KEY, {});
   let settings = Object.assign(
-    { theme: 'light', fontSize: 'md', updatedAt: 0 },
+    { theme: 'light', fontSize: 'md', reminders: [], updatedAt: 0 },
     loadJSON(STORAGE_SETTINGS_KEY, {})
   );
+  if (!Array.isArray(settings.reminders)) settings.reminders = [];
 
   let activeTab = 'today';
   let activeSubview = 'list';
@@ -213,7 +214,6 @@
     }
 
     updateTodayCharCount(textarea.value);
-    document.getElementById('btnClearToday').classList.toggle('hidden', !textarea.value.trim());
 
     const statusEl = document.getElementById('todaySaveStatus');
     if (existing && existing.updatedAt) {
@@ -243,7 +243,6 @@
       }
       document.getElementById('todaySaveStatus').textContent = '작성 시작하기';
       document.getElementById('todaySaveStatus').classList.remove('saved');
-      document.getElementById('btnClearToday').classList.add('hidden');
       if (showFeedback) showToast('오늘의 기록을 비웠어요.');
       updateStats();
       return;
@@ -268,7 +267,6 @@
     const statusEl = document.getElementById('todaySaveStatus');
     statusEl.textContent = `${formatTimeKo(nowTs)} 저장됨`;
     statusEl.classList.add('saved');
-    document.getElementById('btnClearToday').classList.remove('hidden');
     updateStats();
 
     if (showFeedback) {
@@ -305,6 +303,7 @@
       updateStats();
       updateFirebaseUI();
       updateAiSettingsUI();
+      renderReminders();
     }
   }
 
@@ -429,18 +428,24 @@
     const todayKey = toDateKey(now);
     const currentYm = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
 
-    if (!calRangeStart) {
-      calRangeStart = new Date(now.getFullYear(), now.getMonth() - 12, 1);
+    // 시작 월: 최소 5년 전(1월)부터, 기록이 더 오래되었으면 가장 오래된 글의 연도 1월까지 모두 포함
+    const defaultStart = new Date(now.getFullYear() - 5, 0, 1);
+    if (!calRangeStart || calRangeStart > defaultStart) {
+      calRangeStart = defaultStart;
     }
-    if (!calRangeEnd) {
-      calRangeEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const defaultEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    if (!calRangeEnd || calRangeEnd < defaultEnd) {
+      calRangeEnd = defaultEnd;
     }
 
     const sorted = getSortedEntries();
     if (sorted.length > 0) {
       const oldest = parseDateKey(sorted[sorted.length - 1].date);
-      const oldestMonth = new Date(oldest.getFullYear(), oldest.getMonth(), 1);
-      if (oldestMonth < calRangeStart) calRangeStart = oldestMonth;
+      const oldestYearStart = new Date(oldest.getFullYear(), 0, 1);
+      if (oldestYearStart < calRangeStart) calRangeStart = oldestYearStart;
+      const newest = parseDateKey(sorted[0].date);
+      const newestMonth = new Date(newest.getFullYear(), newest.getMonth(), 1);
+      if (newestMonth > calRangeEnd) calRangeEnd = newestMonth;
     }
 
     if (targetYm) {
@@ -785,6 +790,7 @@
         questionText: qText,
         category: document.getElementById('entryModalCategory').textContent || '사유',
         answer: aText,
+        advice: prev?.advice || null,
         createdAt: prev?.createdAt || nowTs,
         updatedAt: nowTs
       };
@@ -1385,7 +1391,6 @@
     const todayInput = document.getElementById('todayAnswerInput');
     todayInput.addEventListener('input', () => {
       updateTodayCharCount(todayInput.value);
-      document.getElementById('btnClearToday').classList.toggle('hidden', !todayInput.value.trim());
       document.getElementById('todaySaveStatus').textContent = '작성 중...';
       document.getElementById('todaySaveStatus').classList.remove('saved');
       clearTimeout(autosaveTimer);
@@ -1394,13 +1399,6 @@
 
     document.getElementById('btnSaveToday').addEventListener('click', () => {
       clearTimeout(autosaveTimer);
-      saveTodayAnswer(true);
-    });
-
-    document.getElementById('btnClearToday').addEventListener('click', () => {
-      if (!confirm('오늘 작성한 내용을 지울까요?')) return;
-      todayInput.value = '';
-      updateTodayCharCount('');
       saveTodayAnswer(true);
     });
 
@@ -1431,6 +1429,12 @@
     document.getElementById('btnCloseEntryModal').addEventListener('click', closeEntryModal);
     document.getElementById('btnSaveEntryModal').addEventListener('click', saveEntryModal);
     document.getElementById('btnDeleteEntry').addEventListener('click', deleteEntryModal);
+    document.getElementById('btnAdviceEntryModal').addEventListener('click', () => {
+      if (!modalEditingDateKey) return;
+      const qVal = document.getElementById('entryModalQuestionInput').value.trim() || '오늘의 사유';
+      const aVal = document.getElementById('entryModalAnswerInput').value;
+      openAdviceModalFor(modalEditingDateKey, qVal, aVal, false);
+    });
     document.getElementById('entryModalAnswerInput').addEventListener('input', updateEntryModalMeta);
     document.getElementById('entryModalQuestionInput').addEventListener('input', autoResizeQuestionTextarea);
 
@@ -1480,12 +1484,36 @@
     });
     document.getElementById('btnSeedSample').addEventListener('click', seedSampleMemories);
 
+    // 글쓰기 알림 추가 모달
+    document.getElementById('btnAddReminder').addEventListener('click', () => {
+      document.getElementById('reminderTimeInput').value = '21:30';
+      document.getElementById('reminderLabelInput').value = '';
+      document.getElementById('reminderModal').classList.remove('hidden');
+    });
+    document.getElementById('btnCancelReminder').addEventListener('click', () => {
+      document.getElementById('reminderModal').classList.add('hidden');
+    });
+    document.getElementById('btnConfirmReminder').addEventListener('click', () => {
+      const timeVal = document.getElementById('reminderTimeInput').value;
+      const labelVal = document.getElementById('reminderLabelInput').value.trim();
+      if (!timeVal) return showToast('시간을 선택해 주세요.');
+      addReminder(timeVal, labelVal);
+      document.getElementById('reminderModal').classList.add('hidden');
+    });
+
     // AI 글쓰기 조언 버튼 & 모달 & 설정
-    document.getElementById('btnAdviceToday').addEventListener('click', () => openAdviceModal(false));
+    document.getElementById('btnAdviceToday').addEventListener('click', () => {
+      const todayKey = toDateKey(new Date());
+      const ans = document.getElementById('todayAnswerInput')?.value || '';
+      openAdviceModalFor(todayKey, todayQuestion.text, ans, false);
+    });
     document.getElementById('btnCloseAdviceModal').addEventListener('click', () => {
       document.getElementById('adviceModal').classList.add('hidden');
     });
-    document.getElementById('btnAdviceRetry').addEventListener('click', () => openAdviceModal(true));
+    document.getElementById('btnAdviceRetry').addEventListener('click', () => {
+      if (!adviceContext) return;
+      openAdviceModalFor(adviceContext.dateKey, adviceContext.questionText, adviceContext.answerText, true);
+    });
     document.getElementById('btnAdviceKeySetting').addEventListener('click', () => {
       document.getElementById('adviceModal').classList.add('hidden');
       switchTab('settings');
@@ -1857,42 +1885,147 @@
     return payload;
   }
 
-  async function openAdviceModal(forceRefresh = false) {
-    const answer = (document.getElementById('todayAnswerInput')?.value || '').trim();
+  let adviceContext = null;
+
+  async function openAdviceModalFor(dateKey, questionText, answerText, forceRefresh = false) {
+    const answer = String(answerText || '').trim();
     if (answer.length < 10) {
       showToast('조언을 받으려면 생각을 10자 이상 적어주세요.');
       return;
     }
 
-    const todayKey = toDateKey(new Date());
+    adviceContext = { dateKey, questionText, answerText: answer };
     const modal = document.getElementById('adviceModal');
     const body = document.getElementById('adviceModalBody');
     modal.classList.remove('hidden');
 
     const apiKey = getGeminiKey();
-    const saved = !forceRefresh ? getSavedAdvice(todayKey) : null;
+    const saved = !forceRefresh ? getSavedAdvice(dateKey) : null;
 
-    // 이미 오늘 받은 조언이 있으면 그대로 표시 (단, 이전에 기본 분석만 받았는데 지금 AI 키가 연결된 경우는 AI로 업그레이드)
+    // 이미 해당 날짜에 받은 조언이 있으면 그대로 표시
     if (saved && (saved.isAi || !apiKey)) {
       renderAdviceResult(saved, '', true);
       return;
     }
 
     if (!apiKey) {
-      const localResult = saveAdviceForDate(todayKey, generateLocalAdvice(todayQuestion.text, answer));
+      const localResult = saveAdviceForDate(dateKey, generateLocalAdvice(questionText, answer));
       renderAdviceResult(localResult);
       return;
     }
 
-    body.innerHTML = '<div class="advice-loading">✨ AI가 오늘의 사유를 읽고<br/>맞춤 글쓰기 조언을 정리하고 있어요...</div>';
+    body.innerHTML = '<div class="advice-loading">✨ AI가 그날의 사유를 읽고<br/>맞춤 글쓰기 조언을 정리하고 있어요...</div>';
     try {
-      const aiResult = await callGeminiAdvice(todayQuestion.text, answer, apiKey);
-      const savedResult = saveAdviceForDate(todayKey, aiResult);
+      const aiResult = await callGeminiAdvice(questionText, answer, apiKey);
+      const savedResult = saveAdviceForDate(dateKey, aiResult);
       renderAdviceResult(savedResult);
     } catch (err) {
-      const localFallback = generateLocalAdvice(todayQuestion.text, answer);
+      const localFallback = generateLocalAdvice(questionText, answer);
       renderAdviceResult(localFallback, `AI 호출에 실패해 기본 분석을 보여드립니다. (${err?.message || '오류'})`);
     }
+  }
+
+  // ---------------- 글쓰기 알림 관리 (다중 알림 + 안드로이드 네이티브 스케줄링) ----------------
+  function formatReminderTimeKo(hhmm) {
+    const [hStr, mStr] = String(hhmm || '21:30').split(':');
+    const h = Number(hStr);
+    const m = Number(mStr);
+    const ampm = h < 12 ? '오전' : '오후';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${ampm} ${h12}:${pad2(m)}`;
+  }
+
+  function syncRemindersToNative() {
+    const list = Array.isArray(settings.reminders) ? settings.reminders : [];
+    const active = list.filter((r) => r && r.enabled);
+    if (window.HaruSayuAndroid && typeof window.HaruSayuAndroid.syncReminders === 'function') {
+      try {
+        window.HaruSayuAndroid.syncReminders(JSON.stringify(active));
+      } catch (e) {
+        console.warn('Native reminder sync failed:', e);
+      }
+    }
+  }
+
+  function renderReminders() {
+    const container = document.getElementById('reminderList');
+    if (!container) return;
+    const list = Array.isArray(settings.reminders) ? settings.reminders : [];
+
+    if (list.length === 0) {
+      container.innerHTML = '<div class="reminder-empty">등록된 알림이 없어요. 상단의 [+ 추가]를 눌러 설정해 보세요.</div>';
+      return;
+    }
+
+    const sorted = [...list].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+    container.innerHTML = sorted
+      .map(
+        (r) => `
+      <div class="reminder-item" data-id="${escapeHtml(r.id)}">
+        <div class="reminder-info">
+          <span class="reminder-time">${escapeHtml(formatReminderTimeKo(r.time))}</span>
+          <span class="reminder-label">${escapeHtml(r.label || '오늘의 사유를 적어볼 시간이에요')}</span>
+        </div>
+        <div class="reminder-actions">
+          <button type="button" class="reminder-toggle ${r.enabled ? 'on' : ''}" data-toggle-id="${escapeHtml(r.id)}" aria-label="알림 켜고 끄기"></button>
+          <button type="button" class="reminder-del-btn" data-del-id="${escapeHtml(r.id)}" aria-label="알림 삭제">✕</button>
+        </div>
+      </div>
+    `
+      )
+      .join('');
+
+    container.querySelectorAll('[data-toggle-id]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleReminder(btn.dataset.toggleId));
+    });
+    container.querySelectorAll('[data-del-id]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteReminder(btn.dataset.delId));
+    });
+  }
+
+  function requestBrowserNotificationIfNeeded() {
+    if (!window.HaruSayuAndroid && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+  }
+
+  function addReminder(time, label) {
+    requestBrowserNotificationIfNeeded();
+    if (!Array.isArray(settings.reminders)) settings.reminders = [];
+    settings.reminders.push({
+      id: 'rem_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      time,
+      label: label || '',
+      enabled: true
+    });
+    settings.updatedAt = Date.now();
+    saveSettingsLocal();
+    renderReminders();
+    syncRemindersToNative();
+    scheduleFirebaseSync([]);
+    showToast(`${formatReminderTimeKo(time)} 알림을 추가했어요.`);
+  }
+
+  function toggleReminder(id) {
+    const target = (settings.reminders || []).find((r) => r.id === id);
+    if (!target) return;
+    target.enabled = !target.enabled;
+    if (target.enabled) requestBrowserNotificationIfNeeded();
+    settings.updatedAt = Date.now();
+    saveSettingsLocal();
+    renderReminders();
+    syncRemindersToNative();
+    scheduleFirebaseSync([]);
+  }
+
+  function deleteReminder(id) {
+    settings.reminders = (settings.reminders || []).filter((r) => r.id !== id);
+    settings.updatedAt = Date.now();
+    saveSettingsLocal();
+    renderReminders();
+    syncRemindersToNative();
+    scheduleFirebaseSync([]);
+    showToast('알림을 삭제했어요.');
   }
 
   // ---------------- 키보드 표시 감지 (글쓰기 집중 모드) ----------------
@@ -1934,6 +2067,8 @@
     setupKeyboardMode();
     renderTodayTab();
     updateStats();
+    renderReminders();
+    syncRemindersToNative();
     initFirebase();
 
     if ('serviceWorker' in navigator) {
