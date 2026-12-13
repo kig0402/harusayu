@@ -1720,18 +1720,19 @@
       .map((m) => String(m.name || '').replace(/^models\//, ''))
       .filter((name) =>
         name &&
-        !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image)/i.test(name)
+        !/(embedding|aqa|imagen|veo|tts|audio|live|robotics|computer-use|image|omni|gemma)/i.test(name)
       );
 
-    // 빠르고 안정적인 flash 정식 모델 최우선 정렬
+    // 검증된 표준 Gemini Flash 모델 최우선 정렬
     models.sort((a, b) => {
       const score = (n) => {
         let s = 0;
+        if (/^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n)) s += 200;
         if (n.includes('flash')) s += 100;
         if (!n.includes('lite')) s += 15;
         if (!/(exp|preview|alpha|latest|thinking)/i.test(n)) s += 50;
-        if (n.includes('2.5')) s += 10;
-        if (n.includes('2.0')) s += 5;
+        if (n.includes('2.5')) s += 20;
+        if (n.includes('2.0')) s += 10;
         return s;
       };
       return score(b) - score(a);
@@ -1847,14 +1848,20 @@
     ].join('\n');
 
     const cachedModel = (() => {
-      try { return localStorage.getItem(STORAGE_AI_MODEL) || ''; } catch { return ''; }
+      try {
+        const m = localStorage.getItem(STORAGE_AI_MODEL) || '';
+        return /(omni|gemma)/i.test(m) ? '' : m;
+      } catch { return ''; }
     })();
-    const models = cachedModel
-      ? [cachedModel, ...FALLBACK_GEMINI_MODELS.filter((m) => m !== cachedModel)]
-      : await discoverGeminiModels(cleanKey);
+    const discovered = cachedModel ? [] : await discoverGeminiModels(cleanKey);
+    const models = Array.from(new Set([
+      ...(cachedModel ? [cachedModel] : []),
+      ...FALLBACK_GEMINI_MODELS,
+      ...discovered
+    ]));
 
     let lastErr = null;
-    for (const model of models.slice(0, 3)) {
+    for (const model of models.slice(0, 6)) {
       try {
         // 2.5 계열에서 thinking 지연 방지를 위해 thinkingBudget: 0 우선 시도
         const genCfg = model.includes('2.5')
