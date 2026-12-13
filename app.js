@@ -1484,6 +1484,20 @@
       e.target.value = '';
     });
     document.getElementById('btnSeedSample').addEventListener('click', seedSampleMemories);
+    document.getElementById('btnForceRefresh').addEventListener('click', async () => {
+      showToast('최신 버전을 불러오는 중...');
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update().catch(() => {})));
+        }
+      } catch {}
+      location.replace(location.pathname + '?refresh=' + Date.now());
+    });
 
     // 글쓰기 알림 추가 모달
     document.getElementById('btnAddReminder').addEventListener('click', () => {
