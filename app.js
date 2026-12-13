@@ -442,8 +442,8 @@
     const todayKey = toDateKey(now);
     const currentYm = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
 
-    // 시작 월: 최소 5년 전(1월)부터, 기록이 더 오래되었으면 가장 오래된 글의 연도 1월까지 모두 포함
-    const defaultStart = new Date(now.getFullYear() - 5, 0, 1);
+    // 시작 월: 앱 시작 월(2026년 12월)부터, 더 오래된 기록이 실제로 있으면 그 월까지 포함
+    const defaultStart = new Date(2026, 11, 1);
     if (!calRangeStart || calRangeStart > defaultStart) {
       calRangeStart = defaultStart;
     }
@@ -455,8 +455,8 @@
     const sorted = getSortedEntries();
     if (sorted.length > 0) {
       const oldest = parseDateKey(sorted[sorted.length - 1].date);
-      const oldestYearStart = new Date(oldest.getFullYear(), 0, 1);
-      if (oldestYearStart < calRangeStart) calRangeStart = oldestYearStart;
+      const oldestMonth = new Date(oldest.getFullYear(), oldest.getMonth(), 1);
+      if (oldestMonth < calRangeStart) calRangeStart = oldestMonth;
       const newest = parseDateKey(sorted[0].date);
       const newestMonth = new Date(newest.getFullYear(), newest.getMonth(), 1);
       if (newestMonth > calRangeEnd) calRangeEnd = newestMonth;
