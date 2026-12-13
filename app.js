@@ -738,6 +738,18 @@
     qInput.style.height = `${Math.max(24, qInput.scrollHeight)}px`;
   }
 
+  function setEntryModalEditMode(isEditing) {
+    const qInput = document.getElementById('entryModalQuestionInput');
+    const aInput = document.getElementById('entryModalAnswerInput');
+    const btnEdit = document.getElementById('btnEditEntryModal');
+    const btnSave = document.getElementById('btnSaveEntryModal');
+
+    if (qInput) qInput.readOnly = true; // 한 번 쓴 글의 질문은 고정 유지
+    if (aInput) aInput.readOnly = !isEditing;
+    if (btnEdit) btnEdit.classList.toggle('hidden', isEditing);
+    if (btnSave) btnSave.classList.toggle('hidden', !isEditing);
+  }
+
   function openEntryModal(dateKey) {
     modalEditingDateKey = dateKey;
     const entry = entries[dateKey];
@@ -755,7 +767,6 @@
       document.getElementById('entryModalCategory').textContent = entry.category || '사유';
       qInput.value = entry.questionText;
     } else {
-      // 기록이 없는 빈 날짜는 랜덤 질문을 미리 보여주지 않고 제목 영역 숨김
       qBox?.classList.add('hidden');
       document.getElementById('entryModalCategory').textContent = '자유';
       qInput.value = '';
@@ -764,11 +775,13 @@
     aInput.value = entry?.answer || '';
     document.getElementById('btnDeleteEntry').classList.toggle('hidden', !entry);
 
+    // 쓴 글을 열람할 때는 기본 읽기 모드 + '수정' 버튼 표시
+    setEntryModalEditMode(!hasEntry);
+
     updateEntryModalMeta();
     document.getElementById('entryModal').classList.remove('hidden');
     requestAnimationFrame(autoResizeQuestionTextarea);
 
-    // 글쓴 이력이 없는 빈 날짜를 터치했을 때는 키보드가 자동으로 올라오도록 포커스
     if (!hasEntry) {
       aInput.focus();
       setTimeout(() => aInput.focus(), 60);
@@ -1584,6 +1597,15 @@
 
     // 기록 상세 모달
     document.getElementById('btnCloseEntryModal').addEventListener('click', closeEntryModal);
+    document.getElementById('btnEditEntryModal').addEventListener('click', () => {
+      setEntryModalEditMode(true);
+      const aInput = document.getElementById('entryModalAnswerInput');
+      if (aInput) {
+        aInput.focus();
+        const len = aInput.value.length;
+        aInput.setSelectionRange(len, len);
+      }
+    });
     document.getElementById('btnSaveEntryModal').addEventListener('click', saveEntryModal);
     document.getElementById('btnDeleteEntry').addEventListener('click', deleteEntryModal);
     document.getElementById('btnAdviceEntryModal').addEventListener('click', () => {
