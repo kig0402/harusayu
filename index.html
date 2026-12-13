@@ -11,13 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.4.0" />
+  <link rel="stylesheet" href="styles.css?v=1.4.1" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.4.0" defer></script>
-  <script src="app.js?v=1.4.0" defer></script>
+  <script src="questions.js?v=1.4.1" defer></script>
+  <script src="app.js?v=1.4.1" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -216,16 +216,28 @@
           <!-- AI 글쓰기 조언 설정 -->
           <div class="settings-card">
             <h3 class="settings-card-title">AI 글쓰기 조언 (Gemini)</h3>
-            <p id="settingsAiStatus" class="settings-desc">
-              무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.
-            </p>
-            <div class="ai-key-row">
-              <input id="geminiApiKeyInput" class="dialog-input ai-key-input" type="password" placeholder="Gemini API 키 입력 (AIza...)" autocomplete="off" />
-              <button id="btnSaveGeminiKey" class="btn-primary-sm" type="button">저장</button>
+            <div id="aiConnectedView" class="hidden">
+              <div class="fb-user-badge" style="margin-bottom: 10px;">
+                <span class="fb-status-dot"></span>
+                <div style="flex: 1;">
+                  <div class="fb-user-email">연결됨</div>
+                  <div id="aiConnectedDetail" class="fb-sync-detail">오늘의 사유 및 기록 창에서 AI 조언을 사용할 수 있습니다.</div>
+                </div>
+                <button id="btnResetGeminiKey" class="btn-ghost-sm" type="button">다시 입력</button>
+              </div>
             </div>
-            <div class="ai-key-links">
-              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="ai-help-link">무료 API 키 발급받기 ↗</a>
-              <button id="btnClearGeminiKey" class="btn-text-subtle hidden" type="button">키 삭제</button>
+            <div id="aiKeyForm">
+              <p id="settingsAiStatus" class="settings-desc">
+                무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.
+              </p>
+              <div class="ai-key-row">
+                <input id="geminiApiKeyInput" class="dialog-input ai-key-input" type="password" placeholder="Gemini API 키 입력 (AIza...)" autocomplete="off" />
+                <button id="btnSaveGeminiKey" class="btn-primary-sm" type="button">저장</button>
+              </div>
+              <div class="ai-key-links">
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="ai-help-link">무료 API 키 발급받기 ↗</a>
+                <button id="btnClearGeminiKey" class="btn-text-subtle hidden" type="button">연결 해제</button>
+              </div>
             </div>
           </div>
 

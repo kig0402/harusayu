@@ -1523,24 +1523,33 @@
       const raw = document.getElementById('geminiApiKeyInput').value;
       const cleaned = raw.replace(/\s+/g, '');
       if (!cleaned) return showToast('API 키를 입력해 주세요.');
-      document.getElementById('geminiApiKeyInput').value = cleaned;
       localStorage.setItem(STORAGE_AI_KEY, cleaned);
       const status = document.getElementById('settingsAiStatus');
       if (status) status.textContent = 'API 키 연결 확인 중...';
       try {
         const modelUsed = await testGeminiKey(cleaned);
-        updateAiSettingsUI(`Gemini AI 연결 확인 완료 (${modelUsed})`);
+        aiForceEditMode = false;
+        document.getElementById('geminiApiKeyInput').value = '';
+        updateAiSettingsUI(`연결 확인 완료 (${modelUsed})`);
         showToast('Gemini AI 연결에 성공했어요!');
       } catch (err) {
+        aiForceEditMode = true;
         updateAiSettingsUI(`연결 오류: ${err?.message || '키를 확인해 주세요'}`);
         showToast(`연결 확인 실패: ${err?.message || '키를 확인해 주세요'}`);
       }
     });
+    document.getElementById('btnResetGeminiKey').addEventListener('click', () => {
+      aiForceEditMode = true;
+      document.getElementById('geminiApiKeyInput').value = '';
+      updateAiSettingsUI('새 Gemini API 키를 입력하고 저장을 눌러주세요.');
+      setTimeout(() => document.getElementById('geminiApiKeyInput')?.focus(), 50);
+    });
     document.getElementById('btnClearGeminiKey').addEventListener('click', () => {
       localStorage.removeItem(STORAGE_AI_KEY);
+      aiForceEditMode = false;
       document.getElementById('geminiApiKeyInput').value = '';
       updateAiSettingsUI();
-      showToast('API 키를 삭제했어요.');
+      showToast('API 키 연결을 해제했어요.');
     });
 
     // Firebase 모달
@@ -1614,23 +1623,26 @@
   }
 
   // ---------------- AI 글쓰기 조언 ----------------
+  let aiForceEditMode = false;
+
   function getGeminiKey() {
     try { return (localStorage.getItem(STORAGE_AI_KEY) || '').replace(/\s+/g, ''); } catch { return ''; }
   }
 
   function updateAiSettingsUI(customMsg = '') {
     const key = getGeminiKey();
+    const connectedView = document.getElementById('aiConnectedView');
+    const keyForm = document.getElementById('aiKeyForm');
     const status = document.getElementById('settingsAiStatus');
-    const input = document.getElementById('geminiApiKeyInput');
     const clearBtn = document.getElementById('btnClearGeminiKey');
+
+    const showConnected = Boolean(key) && !aiForceEditMode;
+    if (connectedView) connectedView.classList.toggle('hidden', !showConnected);
+    if (keyForm) keyForm.classList.toggle('hidden', showConnected);
+
     if (status) {
-      status.textContent = customMsg
-        ? customMsg
-        : key
-          ? 'Gemini AI 연결됨 · 오늘 탭의 [조언] 버튼에서 AI가 내 글을 읽고 맞춤 피드백을 드립니다.'
-          : '무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.';
+      status.textContent = customMsg || '무료 Gemini API 키를 연결하면 AI가 내 글의 좋은 점과 표현 다듬기를 조언해 줍니다.';
     }
-    if (input && key && !input.value) input.value = key;
     if (clearBtn) clearBtn.classList.toggle('hidden', !key);
   }
 
