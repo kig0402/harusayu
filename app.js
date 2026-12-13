@@ -162,8 +162,12 @@
   }
 
   function shuffleTodayQuestion() {
-    const pool = getQuestionsPool();
     const todayKey = toDateKey(new Date());
+    if (entries[todayKey] && (entries[todayKey].answer || '').trim()) {
+      showToast('이미 작성한 글의 질문은 변경할 수 없어요.');
+      return;
+    }
+    const pool = getQuestionsPool();
     const candidates = pool.filter((q) => q.text !== todayQuestion.text);
     const next = candidates.length
       ? candidates[Math.floor(Math.random() * candidates.length)]
@@ -172,27 +176,19 @@
     todayQuestion = { ...next };
     saveTodayQuestionState(todayKey, todayQuestion);
 
-    // 이미 오늘 작성한 글이 있다면 질문도 함께 업데이트
-    if (entries[todayKey]) {
-      entries[todayKey].questionId = todayQuestion.id;
-      entries[todayKey].questionText = todayQuestion.text;
-      entries[todayKey].category = todayQuestion.category;
-      entries[todayKey].updatedAt = Date.now();
-      saveEntriesLocal();
-      scheduleFirebaseSync([todayKey]);
-    }
-
     renderTodayTab();
     showToast('새로운 질문을 가져왔어요.');
   }
 
   // ---------------- 오늘 탭 렌더링 & 저장 ----------------
   let autosaveTimer = null;
+  let todayEditMode = false;
 
   function renderTodayTab() {
     const now = new Date();
     const todayKey = toDateKey(now);
     const existing = entries[todayKey];
+    const hasTodayEntry = Boolean(existing && (existing.answer || '').trim().length > 0);
 
     document.getElementById('todayDateLabel').textContent = formatFullDateKo(todayKey);
     document.getElementById('todayWeekdayLabel').textContent = WEEKDAYS_FULL_KO[now.getDay()];
@@ -208,11 +204,25 @@
     document.getElementById('questionCategoryBadge').textContent = todayQuestion.category || '사유';
     document.getElementById('todayQuestionText').textContent = todayQuestion.text;
 
+    // 이미 쓴 글이 있으면 질문 변경 버튼(다른 질문 받기 / 직접 쓰기) 숨김
+    const qActions = document.getElementById('todayQuestionActions');
+    if (qActions) qActions.classList.toggle('hidden', hasTodayEntry);
+
     const textarea = document.getElementById('todayAnswerInput');
     const answerText = existing ? existing.answer || '' : '';
     if (textarea.value !== answerText && document.activeElement !== textarea) {
       textarea.value = answerText;
     }
+
+    // 초기 작성 중이거나 '수정' 버튼을 눌렀을 때만 편집 가능 + '저장하기' 표시
+    // 이미 저장된 글은 기본 읽기 모드 + '수정' 버튼 표시
+    const isEditing = !hasTodayEntry || todayEditMode;
+    textarea.readOnly = !isEditing;
+
+    const btnSave = document.getElementById('btnSaveToday');
+    const btnEdit = document.getElementById('btnEditToday');
+    if (btnSave) btnSave.classList.toggle('hidden', !isEditing);
+    if (btnEdit) btnEdit.classList.toggle('hidden', isEditing);
 
     updateTodayCharCount(textarea.value);
 
@@ -294,14 +304,17 @@
     }
 
     if (tabName === 'today') {
+      todayEditMode = false;
       document.getElementById('tabToday').classList.add('active');
       renderTodayTab();
     } else if (tabName === 'records') {
       document.getElementById('tabRecords').classList.add('active');
       renderActiveSubview();
+    } else if (tabName === 'stats') {
+      document.getElementById('tabStats').classList.add('active');
+      updateStats();
     } else if (tabName === 'settings') {
       document.getElementById('tabSettings').classList.add('active');
-      updateStats();
       updateFirebaseUI();
       updateAiSettingsUI();
       renderReminders();
@@ -908,6 +921,62 @@
     document.getElementById('statTotalDays').textContent = String(totalDays);
     document.getElementById('statStreak').textContent = `${streak}일`;
     document.getElementById('statTotalChars').textContent = totalChars.toLocaleString();
+
+    // AI 평가 점수 통계 & TOP 5 랭킹
+    const scored = list
+      .filter((e) => e.advice && typeof e.advice.score === 'number' && !Number.isNaN(e.advice.score))
+      .sort((a, b) => b.advice.score - a.advice.score || (a.date < b.date ? 1 : -1));
+
+    const avgRow = document.getElementById('statAvgScoreRow');
+    const avgEl = document.getElementById('statAvgScore');
+    if (avgRow && avgEl) {
+      if (scored.length > 0) {
+        const avg = (scored.reduce((s, e) => s + e.advice.score, 0) / scored.length).toFixed(1);
+        avgEl.textContent = `${avg}점 (${scored.length}편)`;
+        avgRow.classList.remove('hidden');
+      } else {
+        avgRow.classList.add('hidden');
+      }
+    }
+
+    const top5Box = document.getElementById('top5List');
+    if (!top5Box) return;
+    if (scored.length === 0) {
+      top5Box.innerHTML = `
+        <div class="top5-empty">
+          아직 AI 점수가 매겨진 글이 없어요.<br/>
+          오늘 탭이나 기록에서 <b>[조언]</b> 버튼을 누르면<br/>
+          100점 만점 평가와 함께 TOP 5가 기록됩니다.
+        </div>
+      `;
+      return;
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    top5Box.innerHTML = scored
+      .slice(0, 5)
+      .map((item, idx) => {
+        const rankLabel = medals[idx] || String(idx + 1);
+        const rankClass = idx < 3 ? `rank-${idx + 1}` : '';
+        return `
+          <article class="top5-item" data-date="${escapeHtml(item.date)}">
+            <div class="top5-rank ${rankClass}">${rankLabel}</div>
+            <div class="top5-body">
+              <div class="top5-meta">
+                <span class="top5-date">${escapeHtml(formatFullDateKo(item.date))}</span>
+                <span class="top5-score-pill">${item.advice.score}점</span>
+              </div>
+              <p class="top5-question">${escapeHtml(item.questionText || '오늘의 사유')}</p>
+              <p class="top5-answer">${escapeHtml(item.answer || '')}</p>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    top5Box.querySelectorAll('.top5-item').forEach((el) => {
+      el.addEventListener('click', () => openEntryModal(el.dataset.date));
+    });
   }
 
   function applySettingsToDOM() {
@@ -1388,9 +1457,10 @@
       showToast('질문을 변경했어요.');
     });
 
-    // 오늘 탭: 에디터 입력 & 저장
+    // 오늘 탭: 에디터 입력 & 수정/저장
     const todayInput = document.getElementById('todayAnswerInput');
     todayInput.addEventListener('input', () => {
+      todayEditMode = true;
       updateTodayCharCount(todayInput.value);
       document.getElementById('todaySaveStatus').textContent = '작성 중...';
       document.getElementById('todaySaveStatus').classList.remove('saved');
@@ -1398,9 +1468,22 @@
       autosaveTimer = setTimeout(() => saveTodayAnswer(false), 600);
     });
 
+    document.getElementById('btnEditToday').addEventListener('click', () => {
+      todayEditMode = true;
+      renderTodayTab();
+      todayInput.focus();
+      const len = todayInput.value.length;
+      todayInput.setSelectionRange(len, len);
+    });
+
     document.getElementById('btnSaveToday').addEventListener('click', () => {
       clearTimeout(autosaveTimer);
       saveTodayAnswer(true);
+      if (todayInput.value.trim()) {
+        todayEditMode = false;
+        todayInput.blur();
+        renderTodayTab();
+      }
     });
 
     // 추억 뷰 날짜 이동 버튼 (부드러운 캐러셀 전환)
@@ -1477,13 +1560,12 @@
       });
     });
 
-    // 백업 / 복원 / 샘플
+    // 백업 / 복원 / 새로고침
     document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
     document.getElementById('importJsonInput').addEventListener('change', (e) => {
       importBackupJson(e.target.files?.[0]);
       e.target.value = '';
     });
-    document.getElementById('btnSeedSample').addEventListener('click', seedSampleMemories);
     document.getElementById('btnForceRefresh').addEventListener('click', async () => {
       showToast('최신 버전을 불러오는 중...');
       try {
@@ -1876,8 +1958,11 @@
       try {
         const obj = JSON.parse(cleaned.slice(start, end + 1));
         if (obj && (obj.good || obj.improve || obj.rewrite)) {
+          const rawScore = Number(obj.score);
+          const score = Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : null;
           return {
             isAi: true,
+            score,
             good: String(obj.good || ''),
             improve: String(obj.improve || ''),
             rewrite: String(obj.rewrite || '')
@@ -1886,8 +1971,7 @@
       } catch {}
     }
     if (cleaned.length > 0) {
-      // JSON이 아니어도 AI가 실제로 쓴 내용을 그대로 보여줌 (가짜 문구 덧붙이지 않음)
-      return { isAi: true, good: cleaned, improve: '', rewrite: '' };
+      return { isAi: true, score: null, good: cleaned, improve: '', rewrite: '' };
     }
     throw new Error('AI 응답이 비어 있습니다.');
   }
@@ -1897,18 +1981,20 @@
     const prompt = [
       '당신은 따뜻하고 통찰력 있는 한국어 에세이 편집자입니다.',
       '사용자가 하루에 하나씩 가벼운 철학적 질문에 답하며 글쓰기 연습을 하고 있습니다.',
-      '아래 질문과 사용자의 글을 꼼꼼히 읽고, 반드시 이 글의 실제 내용과 문장을 근거로 한국어 조언을 작성하세요.',
+      '아래 질문과 사용자의 글을 꼼꼼히 읽고, 반드시 이 글의 실제 내용과 문장을 근거로 한국어 조언과 100점 만점 점수를 작성하세요.',
       '일반론이나 다른 글에도 해당될 법한 말은 피하고, 사용자의 표현을 직접 인용해 짚어 주세요.',
       '',
       `[오늘의 질문] ${question}`,
       `[사용자의 글] ${answer}`,
       '',
-      '반드시 아래 3개 키를 가진 JSON 객체 하나만 출력하세요 (코드블록 없이):',
+      '반드시 아래 4개 키를 가진 JSON 객체 하나만 출력하세요 (코드블록 없이):',
       '{',
+      '  "score": 85,',
       '  "good": "이 글에서 좋았던 점 — 실제 문장/표현을 인용하며 2~3문장",',
       '  "improve": "보완하거나 더 펼쳐보면 좋을 부분 — 구체적으로 2~3문장",',
       '  "rewrite": "원문 문장 1~2개를 골라 \\"원문\\" → \\"수정 제안\\" 형식으로 보여주고 이유를 한 문장"',
-      '}'
+      '}',
+      '(score는 0~100 사이 정수이며, 진솔함·사유의 깊이·표현력·질문과의 연결성을 종합해 변별력 있게 65~98점 사이로 채점하세요.)'
     ].join('\n');
 
     const { data, model } = await runWithModelFallback(
@@ -1929,6 +2015,20 @@
     const bannerHtml = isFromSaved && result.savedAt
       ? `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)}) · 새로 받으려면 아래 <b>다시 조언 받기</b>를 누르세요.</div>`
       : '';
+    const scoreHtml =
+      typeof result.score === 'number' && !Number.isNaN(result.score)
+        ? `
+          <div class="advice-score-card">
+            <div class="advice-score-top">
+              <span class="advice-score-label">✨ AI 에세이 평가 점수</span>
+              <span class="advice-score-num">${result.score}<small>/ 100점</small></span>
+            </div>
+            <div class="advice-score-bar">
+              <div class="advice-score-bar-fill" style="width: ${result.score}%;"></div>
+            </div>
+          </div>
+        `
+        : '';
     const section = (title, text) =>
       text && String(text).trim()
         ? `<section class="advice-section"><h4 class="advice-section-title">${title}</h4><p class="advice-section-text">${escapeHtml(text)}</p></section>`
@@ -1937,6 +2037,7 @@
 
     body.innerHTML = `
       ${bannerHtml}
+      ${scoreHtml}
       ${hasStructured ? section('👍 좋았던 점', result.good) : section('✨ AI 조언', result.good)}
       ${section('💡 보완하면 좋을 점', result.improve)}
       ${section('✍️ 이런 표현은 어떨까요?', result.rewrite)}
@@ -1999,6 +2100,7 @@
       entries[dateKey].updatedAt = Date.now();
       saveEntriesLocal();
       scheduleFirebaseSync([dateKey]);
+      updateStats();
     }
     return payload;
   }
