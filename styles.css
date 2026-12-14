@@ -1517,18 +1517,20 @@ html, body {
   overflow-y: auto;
 }
 
-/* 키보드가 올라오면 하단 탭(오늘·기록·설정) 숨김 */
-body.kb-open .bottom-nav {
+/* 키보드가 올라오면 상단 앱바·하단 탭 숨기고 글쓰기/수정 창을 화면 가득 확장 */
+body.kb-open .app-header,
+body.kb-open .bottom-nav,
+body.kb-open .editor-top-bar {
   display: none !important;
 }
 
-/* 키보드가 올라오면 질문 카드를 압축해 글쓰기 공간 확보 */
 body.kb-open .today-container {
-  padding: 8px 12px 8px;
-  gap: 8px;
+  padding: 6px 8px 6px;
+  gap: 6px;
 }
 body.kb-open .question-card {
-  padding: 10px 14px;
+  padding: 8px 12px;
+  border-radius: 12px;
 }
 body.kb-open .question-meta,
 body.kb-open .question-quote-mark,
@@ -1537,15 +1539,49 @@ body.kb-open .question-actions {
 }
 body.kb-open .question-text {
   margin: 0;
-  font-size: 15.5px;
-  line-height: 1.4;
+  font-size: 13.5px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 body.kb-open .editor-card {
-  padding: 10px 14px 8px;
+  padding: 8px 12px 6px;
+  border-radius: 12px;
 }
 body.kb-open .editor-bottom-bar {
-  padding-top: 6px;
-  margin-top: 4px;
+  padding-top: 5px;
+  margin-top: 2px;
+}
+
+/* 기록 상세 모달 수정 모드: 전체 화면으로 확장해 키보드 위 글쓰기 공간 극대화 */
+#entryModal.is-editing .entry-sheet {
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+}
+#entryModal.is-editing .modal-header {
+  padding: 9px 14px;
+}
+#entryModal.is-editing .entry-modal-body {
+  padding: 8px 14px;
+  gap: 8px;
+}
+#entryModal.is-editing .entry-modal-question-box {
+  padding: 7px 10px;
+  gap: 0;
+  border-radius: 10px;
+}
+#entryModal.is-editing .entry-modal-question-box .category-badge {
+  display: none;
+}
+#entryModal.is-editing .entry-question-input {
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+#entryModal.is-editing .modal-footer {
+  padding: 8px 14px;
 }
 
 /* ==================== AI 글쓰기 조언 ==================== */

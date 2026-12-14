@@ -739,15 +739,18 @@
   }
 
   function setEntryModalEditMode(isEditing) {
+    const modal = document.getElementById('entryModal');
     const qInput = document.getElementById('entryModalQuestionInput');
     const aInput = document.getElementById('entryModalAnswerInput');
     const btnEdit = document.getElementById('btnEditEntryModal');
     const btnSave = document.getElementById('btnSaveEntryModal');
 
+    if (modal) modal.classList.toggle('is-editing', isEditing);
     if (qInput) qInput.readOnly = true; // 한 번 쓴 글의 질문은 고정 유지
     if (aInput) aInput.readOnly = !isEditing;
     if (btnEdit) btnEdit.classList.toggle('hidden', isEditing);
     if (btnSave) btnSave.classList.toggle('hidden', !isEditing);
+    if (isEditing) requestAnimationFrame(autoResizeQuestionTextarea);
   }
 
   function openEntryModal(dateKey) {
@@ -2368,12 +2371,13 @@
       const currH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
       if (currH > baseHeight) baseHeight = currH;
       const heightShrank = baseHeight - currH > 120;
-      const todayFocused = document.activeElement === todayInput;
+      const todayFocused = document.activeElement === todayInput && !todayInput?.readOnly;
       document.body.classList.toggle('kb-open', todayFocused || heightShrank);
     };
 
     if (todayInput) {
       todayInput.addEventListener('focus', () => {
+        if (todayInput.readOnly) return;
         clearTimeout(blurTimer);
         document.body.classList.add('kb-open');
       });
