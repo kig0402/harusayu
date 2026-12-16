@@ -307,18 +307,26 @@
       todayEditMode = false;
       document.getElementById('tabToday').classList.add('active');
       renderTodayTab();
+      if (isDesktopMode()) {
+        selectedPcDateKey = null;
+        renderPcDetailPane();
+      }
     } else if (tabName === 'records') {
       document.getElementById('tabRecords').classList.add('active');
       renderActiveSubview();
+      if (isDesktopMode()) renderPcDetailPane();
     } else if (tabName === 'stats') {
       document.getElementById('tabStats').classList.add('active');
       updateStats();
+      if (isDesktopMode()) renderPcDetailPane();
     } else if (tabName === 'settings') {
       document.getElementById('tabSettings').classList.add('active');
       updateFirebaseUI();
       updateAiSettingsUI();
       renderReminders();
+      if (isDesktopMode()) renderPcDetailPane();
     }
+    syncPcSidebarActive();
   }
 
   function switchSubview(subviewName) {
@@ -332,6 +340,7 @@
     if (subviewName === 'calendar') document.getElementById('subviewCalendar').classList.add('active');
     if (subviewName === 'memory') document.getElementById('subviewMemory').classList.add('active');
     renderActiveSubview();
+    syncPcSidebarActive();
   }
 
   function resetSubviewToToday(subviewName) {
@@ -754,6 +763,15 @@
   }
 
   function openEntryModal(dateKey) {
+    // PC 3단 레이아웃에서는 우측 상세 패널에 바로 표시
+    if (isDesktopMode()) {
+      selectedPcDateKey = dateKey;
+      pcDetailEditMode = false;
+      highlightPcSelectedDate();
+      renderPcDetailPane();
+      return;
+    }
+
     modalEditingDateKey = dateKey;
     const entry = entries[dateKey];
     const hasEntry = Boolean(entry && (entry.answer || '').trim());
@@ -1294,6 +1312,11 @@
     }
     if (emailText && connected) emailText.textContent = fbUser.email || fbUser.uid;
     if (detailText && connected) detailText.textContent = fbLastStatus || '실시간 자동동기화 활성';
+
+    const pcAccBtn = document.getElementById('pcBtnAccount');
+    const pcAccText = document.getElementById('pcAccountText');
+    if (pcAccBtn) pcAccBtn.classList.toggle('connected', connected);
+    if (pcAccText) pcAccText.textContent = connected ? (fbUser.email || '연결됨') : '클라우드 로그인';
   }
 
   function scheduleFirebaseSync(keys = [], isDelete = false) {
@@ -2199,6 +2222,7 @@
       saveEntriesLocal();
       scheduleFirebaseSync([dateKey]);
       updateStats();
+      if (isDesktopMode()) renderPcDetailPane();
     }
     return payload;
   }
@@ -2393,16 +2417,273 @@
     window.addEventListener('resize', updateKbState);
   }
 
+  // ---------------- PC 3단 레이아웃 (데스크톱/맥북) ----------------
+  let selectedPcDateKey = null;
+  let pcDetailEditMode = false;
+
+  function isDesktopMode() {
+    return window.innerWidth >= 960;
+  }
+
+  function syncPcSidebarActive() {
+    document.querySelectorAll('#pcSidebar .pc-nav-btn').forEach((btn) => {
+      const t = btn.dataset.pcTab;
+      const sv = btn.dataset.pcSubview;
+      const isActive = t === 'records' ? (activeTab === 'records' && activeSubview === sv) : activeTab === t;
+      btn.classList.toggle('active', isActive);
+    });
+  }
+
+  function highlightPcSelectedDate() {
+    document.querySelectorAll('.pc-selected').forEach((el) => el.classList.remove('pc-selected'));
+    if (!selectedPcDateKey) return;
+    document.querySelectorAll(`[data-date="${selectedPcDateKey}"]`).forEach((el) => {
+      el.classList.add('pc-selected');
+    });
+  }
+
+  function buildAdviceCardsHtml(result, isFromSaved = false) {
+    const bannerHtml = isFromSaved && result.savedAt
+      ? `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)})</div>`
+      : '';
+    const scoreHtml =
+      typeof result.score === 'number' && !Number.isNaN(result.score)
+        ? `
+          <div class="advice-score-card">
+            <div class="advice-score-top">
+              <span class="advice-score-label">✨ AI 에세이 평가 점수</span>
+              <span class="advice-score-num">${result.score}<small>/ 100점</small></span>
+            </div>
+            <div class="advice-score-bar">
+              <div class="advice-score-bar-fill" style="width: ${result.score}%;"></div>
+            </div>
+          </div>
+        `
+        : '';
+    const section = (title, text) =>
+      text && String(text).trim()
+        ? `<section class="advice-section"><h4 class="advice-section-title">${title}</h4><p class="advice-section-text">${escapeHtml(text)}</p></section>`
+        : '';
+    const hasStructured = result.improve || result.rewrite;
+
+    return `
+      ${bannerHtml}
+      ${scoreHtml}
+      ${hasStructured ? section('👍 좋았던 점', result.good) : section('✨ AI 조언', result.good)}
+      ${section('💡 보완하면 좋을 점', result.improve)}
+      ${section('✍️ 이런 표현은 어떨까요?', result.rewrite)}
+      ${result.model ? `<p class="advice-model-note">모델: ${escapeHtml(result.model)}</p>` : ''}
+    `;
+  }
+
+  function renderPcDetailPane() {
+    const container = document.getElementById('pcDetailContent');
+    if (!container || !isDesktopMode()) return;
+
+    // 1) 선택된 과거/특정 날짜 글이 있는 경우: 상세 보기 + 수정 + AI 조언
+    if (selectedPcDateKey && entries[selectedPcDateKey] && (entries[selectedPcDateKey].answer || '').trim()) {
+      const dateKey = selectedPcDateKey;
+      const entry = entries[dateKey];
+      const d = parseDateKey(dateKey);
+      const dateTitle = `${formatFullDateKo(dateKey)} (${WEEKDAYS_KO[d.getDay()]})`;
+      const savedAdvice = getSavedAdvice(dateKey);
+
+      container.innerHTML = `
+        <div class="pc-detail-header">
+          <span class="pc-detail-date">${escapeHtml(dateTitle)}</span>
+          <button id="pcDetailDeleteBtn" class="btn-danger-text" type="button">삭제</button>
+        </div>
+        <div class="pc-detail-scroll">
+          ${entry.questionText ? `
+            <div class="pc-detail-question-box">
+              <span class="category-badge">${escapeHtml(entry.category || '사유')}</span>
+              <p class="pc-detail-question-text">${escapeHtml(entry.questionText)}</p>
+            </div>
+          ` : ''}
+          <textarea id="pcDetailAnswerInput" class="pc-detail-textarea" ${pcDetailEditMode ? '' : 'readonly'}>${escapeHtml(entry.answer || '')}</textarea>
+          ${savedAdvice ? `
+            <div class="pc-detail-advice-wrap">
+              <div class="pc-detail-advice-head">
+                <h4 class="pc-detail-advice-title">✨ AI 글쓰기 조언</h4>
+                <button id="pcDetailAdviceRetry" class="btn-text-subtle" type="button">다시 조언 받기</button>
+              </div>
+              ${buildAdviceCardsHtml(savedAdvice, true)}
+            </div>
+          ` : ''}
+        </div>
+        <div class="pc-detail-footer">
+          <span id="pcDetailCharMeta" class="entry-modal-meta">${(entry.answer || '').length}자</span>
+          <div class="editor-btn-group">
+            <button id="pcDetailAdviceBtn" class="btn-advice-sm" type="button">조언</button>
+            <button id="pcDetailEditBtn" class="btn-ghost-sm ${pcDetailEditMode ? 'hidden' : ''}" type="button">수정</button>
+            <button id="pcDetailSaveBtn" class="btn-primary-sm ${pcDetailEditMode ? '' : 'hidden'}" type="button">저장</button>
+          </div>
+        </div>
+      `;
+
+      const textarea = document.getElementById('pcDetailAnswerInput');
+      textarea?.addEventListener('input', () => {
+        const meta = document.getElementById('pcDetailCharMeta');
+        if (meta) meta.textContent = `${textarea.value.length}자`;
+      });
+
+      document.getElementById('pcDetailEditBtn')?.addEventListener('click', () => {
+        pcDetailEditMode = true;
+        renderPcDetailPane();
+        const ta = document.getElementById('pcDetailAnswerInput');
+        if (ta) {
+          ta.focus();
+          const len = ta.value.length;
+          ta.setSelectionRange(len, len);
+        }
+      });
+
+      document.getElementById('pcDetailSaveBtn')?.addEventListener('click', () => {
+        const aText = document.getElementById('pcDetailAnswerInput')?.value || '';
+        const prev = entries[dateKey];
+        if (!aText.trim()) {
+          delete entries[dateKey];
+          saveEntriesLocal();
+          scheduleFirebaseSync([dateKey], true);
+          selectedPcDateKey = null;
+          showToast('빈 기록을 삭제했어요.');
+        } else {
+          const nowTs = Date.now();
+          entries[dateKey] = {
+            ...prev,
+            date: dateKey,
+            answer: aText,
+            updatedAt: nowTs
+          };
+          saveEntriesLocal();
+          scheduleFirebaseSync([dateKey]);
+          showToast('기록을 저장했어요.');
+        }
+        pcDetailEditMode = false;
+        if (dateKey === toDateKey(new Date())) renderTodayTab();
+        if (activeTab === 'records') renderActiveSubview();
+        updateStats();
+        renderPcDetailPane();
+      });
+
+      document.getElementById('pcDetailDeleteBtn')?.addEventListener('click', () => {
+        if (!confirm('이 날의 기록을 정말 삭제할까요?')) return;
+        delete entries[dateKey];
+        saveEntriesLocal();
+        scheduleFirebaseSync([dateKey], true);
+        selectedPcDateKey = null;
+        pcDetailEditMode = false;
+        if (dateKey === toDateKey(new Date())) renderTodayTab();
+        if (activeTab === 'records') renderActiveSubview();
+        updateStats();
+        renderPcDetailPane();
+        showToast('기록을 삭제했어요.');
+      });
+
+      document.getElementById('pcDetailAdviceBtn')?.addEventListener('click', () => {
+        const aVal = document.getElementById('pcDetailAnswerInput')?.value || entry.answer || '';
+        openAdviceModalFor(dateKey, entry.questionText || '오늘의 사유', aVal, false);
+      });
+
+      document.getElementById('pcDetailAdviceRetry')?.addEventListener('click', () => {
+        const aVal = document.getElementById('pcDetailAnswerInput')?.value || entry.answer || '';
+        openAdviceModalFor(dateKey, entry.questionText || '오늘의 사유', aVal, true);
+      });
+      return;
+    }
+
+    // 2) 오늘 탭을 보고 있을 때: 오늘의 AI 조언이 있으면 우측에 바로 표시
+    if (activeTab === 'today') {
+      const todayKey = toDateKey(new Date());
+      const todayAdvice = getSavedAdvice(todayKey);
+      if (todayAdvice) {
+        container.innerHTML = `
+          <div class="pc-detail-header">
+            <span class="pc-detail-date">✨ 오늘의 AI 글쓰기 조언</span>
+            <button id="pcTodayAdviceRetry" class="btn-ghost-sm" type="button">다시 조언 받기</button>
+          </div>
+          <div class="pc-detail-scroll">
+            ${buildAdviceCardsHtml(todayAdvice, true)}
+          </div>
+        `;
+        document.getElementById('pcTodayAdviceRetry')?.addEventListener('click', () => {
+          const ans = document.getElementById('todayAnswerInput')?.value || '';
+          openAdviceModalFor(todayKey, todayQuestion.text, ans, true);
+        });
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="pc-detail-empty">
+          <div class="pc-detail-empty-icon">✍️</div>
+          <p class="pc-detail-empty-title">오늘의 사유 공간</p>
+          <p class="pc-detail-empty-desc">
+            가운데에서 오늘의 질문에 생각을 적어보세요.<br/>
+            <b>[조언]</b> 버튼을 누르면 이곳에 AI 평가 점수와<br/>
+            맞춤 글쓰기 조언이 표시됩니다.
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    // 3) 기록/통계/설정 탭에서 아직 선택한 글이 없을 때
+    container.innerHTML = `
+      <div class="pc-detail-empty">
+        <div class="pc-detail-empty-icon">📖</div>
+        <p class="pc-detail-empty-title">기록을 선택해 보세요</p>
+        <p class="pc-detail-empty-desc">
+          목록·캘린더·추억 또는 고득점 TOP 5에서<br/>
+          글을 클릭하면 이곳에 상세 내용과<br/>
+          AI 조언이 바로 표시됩니다.
+        </p>
+      </div>
+    `;
+  }
+
+  function setupPcSidebarEvents() {
+    document.getElementById('pcBtnSearch')?.addEventListener('click', openSearchModal);
+    document.getElementById('pcBtnAccount')?.addEventListener('click', () => {
+      document.getElementById('fbAuthError').textContent = '';
+      updateFirebaseUI();
+      document.getElementById('fbAccountModal').classList.remove('hidden');
+    });
+
+    document.querySelectorAll('#pcSidebar .pc-nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.pcTab;
+        const sub = btn.dataset.pcSubview;
+        if (tab === 'records' && sub) {
+          if (activeTab === 'records' && activeSubview === sub) {
+            resetSubviewToToday(sub);
+          } else {
+            switchTab('records');
+            switchSubview(sub);
+          }
+        } else if (tab) {
+          switchTab(tab);
+        }
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      if (isDesktopMode()) renderPcDetailPane();
+    });
+  }
+
   // ---------------- 초기화 ----------------
   function init() {
     applySettingsToDOM();
     bindEvents();
+    setupPcSidebarEvents();
     setupSwipeGestures();
     setupKeyboardMode();
     renderTodayTab();
     updateStats();
     renderReminders();
     syncRemindersToNative();
+    syncPcSidebarActive();
+    if (isDesktopMode()) renderPcDetailPane();
     initFirebase();
 
     if ('serviceWorker' in navigator) {

@@ -11,17 +11,84 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.5.4" />
+  <link rel="stylesheet" href="styles.css?v=1.6.0" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.5.4" defer></script>
-  <script src="app.js?v=1.5.4" defer></script>
+  <script src="questions.js?v=1.6.0" defer></script>
+  <script src="app.js?v=1.6.0" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- 상단 앱바 (Day One 스타일 블루 헤더) -->
+    <!-- ==================== PC 1단: 좌측 사이드바 (960px 이상) ==================== -->
+    <aside id="pcSidebar" class="pc-sidebar" aria-label="데스크톱 메뉴">
+      <div class="pc-brand">
+        <span class="pc-brand-logo">
+          <img src="icon.svg" alt="" width="28" height="28" />
+        </span>
+        <span class="pc-brand-title">하루사유</span>
+        <button id="pcBtnSearch" class="pc-icon-btn" type="button" title="기록 검색" aria-label="기록 검색">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="pc-nav" aria-label="사이드바 탭">
+        <button class="pc-nav-btn active" data-pc-tab="today" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+          </svg>
+          <span>오늘</span>
+        </button>
+
+        <div class="pc-nav-group-label">기록</div>
+        <button class="pc-nav-btn" data-pc-tab="records" data-pc-subview="list" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+            <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+          </svg>
+          <span>목록</span>
+        </button>
+        <button class="pc-nav-btn" data-pc-tab="records" data-pc-subview="calendar" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          <span>캘린더</span>
+        </button>
+        <button class="pc-nav-btn" data-pc-tab="records" data-pc-subview="memory" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <span>추억</span>
+        </button>
+
+        <div class="pc-nav-group-label">기타</div>
+        <button class="pc-nav-btn" data-pc-tab="stats" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
+          </svg>
+          <span>통계</span>
+        </button>
+        <button class="pc-nav-btn" data-pc-tab="settings" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span>설정</span>
+        </button>
+      </nav>
+
+      <div class="pc-sidebar-footer">
+        <button id="pcBtnAccount" class="pc-account-btn" type="button">
+          <span id="pcAccountDot" class="pc-account-dot"></span>
+          <span id="pcAccountText" class="pc-account-text">클라우드 로그인</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 상단 앱바 (모바일 전용) -->
     <header class="app-header">
       <div class="header-left">
         <span class="header-logo" aria-hidden="true">
@@ -351,6 +418,11 @@
         <span>추억</span>
       </button>
     </nav>
+
+    <!-- ==================== PC 3단: 우측 상세 정보 패널 (960px 이상) ==================== -->
+    <aside id="pcDetailPane" class="pc-detail-pane" aria-label="상세 정보">
+      <div id="pcDetailContent" class="pc-detail-content"></div>
+    </aside>
   </div>
 
   <!-- ==================== 모달: 검색 ==================== -->
