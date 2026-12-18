@@ -1133,8 +1133,8 @@ html, body {
 }
 
 .theme-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--primary);
+  border-color: var(--primary);
   color: #FFFFFF;
 }
 
@@ -1152,9 +1152,9 @@ html, body {
 }
 
 .theme-kw-chip.active {
-  background: var(--surface);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-dark);
   font-weight: 700;
 }
 
