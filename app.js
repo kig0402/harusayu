@@ -12,7 +12,7 @@
 
   const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
   const WEEKDAYS_FULL_KO = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
-  const SUBVIEWS = ['list', 'theme', 'calendar', 'memory'];
+  const SUBVIEWS = ['list', 'calendar', 'memory'];
 
   // ---------------- 유틸리티 ----------------
   function pad2(n) {
@@ -405,7 +405,6 @@
     });
     document.querySelectorAll('.subview-panel').forEach((p) => p.classList.remove('active'));
     if (subviewName === 'list') document.getElementById('subviewList').classList.add('active');
-    if (subviewName === 'theme') document.getElementById('subviewTheme').classList.add('active');
     if (subviewName === 'calendar') document.getElementById('subviewCalendar').classList.add('active');
     if (subviewName === 'memory') document.getElementById('subviewMemory').classList.add('active');
     renderActiveSubview();
@@ -422,20 +421,17 @@
       renderMemoryView();
       showToast('오늘 날짜의 추억으로 이동했어요.');
     } else if (subviewName === 'list') {
+      selectedThemeCategory = '전체';
+      selectedThemeKeyword = '';
+      renderListView();
       const listPanel = document.getElementById('subviewList');
       if (listPanel) listPanel.scrollTo({ top: 0, behavior: 'smooth' });
       showToast('최신 기록으로 이동했어요.');
-    } else if (subviewName === 'theme') {
-      selectedThemeCategory = '전체';
-      selectedThemeKeyword = '';
-      renderThemeView();
-      showToast('전체 주제로 초기화했어요.');
     }
   }
 
   function renderActiveSubview() {
     if (activeSubview === 'list') renderListView();
-    else if (activeSubview === 'theme') renderThemeView();
     else if (activeSubview === 'calendar') renderCalendarView();
     else if (activeSubview === 'memory') renderMemoryView();
   }
@@ -447,16 +443,110 @@
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
 
+  let selectedThemeCategory = '전체';
+  let selectedThemeKeyword = '';
+
+  const THEME_KEYWORDS = [
+    { id: '일·번아웃', terms: ['일', '직장', '워라밸', '번아웃', '회복', '보람', '도전'] },
+    { id: '돈·소비', terms: ['돈', '소비', '사치', '가치', '자산', '물건', '비움'] },
+    { id: '관계·거리', terms: ['관계', '사람', '타인', '대화', '거리', '배려', '미움', '사과', '칭찬'] },
+    { id: '가족', terms: ['부모', '가족', '어른', '집'] },
+    { id: '나·자존감', terms: ['나답', '비교', '완벽', '용기', '원칙', '선택', '후회', '행복'] },
+    { id: '불안·쉼', terms: ['불안', '걱정', '고독', '외로움', '여백', '잠', '밤', '쉼', '디톡스'] },
+    { id: '여행·계절', terms: ['여행', '계절', '풍경', '산책', '비', '날씨', '바다'] },
+    { id: '책·취향', terms: ['책', '영화', '음악', '취향', '소울푸드', '커피', '글', '단어'] },
+    { id: '기억·시간', terms: ['기억', '시간', '추억', '과거', '미래', '나이', '10년'] }
+  ];
+
+  function renderListThemeFilterBar(allList) {
+    const filterBar = document.getElementById('listThemeFilterBar');
+    if (!filterBar) return;
+    if (allList.length === 0) {
+      filterBar.innerHTML = '';
+      filterBar.classList.add('hidden');
+      return;
+    }
+    filterBar.classList.remove('hidden');
+
+    const catCounts = new Map();
+    allList.forEach((item) => {
+      const cat = item.category || '사유';
+      catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+    });
+
+    const baseCats = ['에세이', '관점', '사유', '발견', '일상', '취향', '관계', '기억'];
+    const extraCats = Array.from(catCounts.keys()).filter((c) => !baseCats.includes(c));
+    const orderedCats = ['전체', ...baseCats.filter((c) => catCounts.has(c)), ...extraCats];
+
+    const catChipsHtml = orderedCats
+      .map((cat) => {
+        const count = cat === '전체' ? allList.length : (catCounts.get(cat) || 0);
+        const active = selectedThemeCategory === cat ? ' active' : '';
+        return `<button type="button" class="theme-chip${active}" data-theme-cat="${escapeHtml(cat)}">${escapeHtml(cat)} (${count})</button>`;
+      })
+      .join('');
+
+    const kwChipsHtml = THEME_KEYWORDS.map((kw) => {
+      const active = selectedThemeKeyword === kw.id ? ' active' : '';
+      return `<button type="button" class="theme-kw-chip${active}" data-theme-kw="${escapeHtml(kw.id)}">#${escapeHtml(kw.id)}</button>`;
+    }).join('');
+
+    filterBar.innerHTML = `
+      <div class="theme-chip-row">${catChipsHtml}</div>
+      <div class="theme-chip-row">${kwChipsHtml}</div>
+    `;
+
+    filterBar.querySelectorAll('.theme-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedThemeCategory = btn.dataset.themeCat || '전체';
+        renderListView();
+      });
+    });
+
+    filterBar.querySelectorAll('.theme-kw-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kw = btn.dataset.themeKw || '';
+        selectedThemeKeyword = selectedThemeKeyword === kw ? '' : kw;
+        renderListView();
+      });
+    });
+  }
+
   function renderListView() {
     const container = document.getElementById('listEntriesContainer');
-    const list = getSortedEntries();
+    const allList = getSortedEntries();
+    renderListThemeFilterBar(allList);
 
-    if (list.length === 0) {
+    if (allList.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-state-icon">✍️</div>
           <p class="empty-state-title">아직 남긴 사유가 없어요</p>
           <p class="empty-state-desc">‘오늘’ 탭에서 가벼운 질문 하나에<br/>짧은 생각을 적어보세요.</p>
+        </div>
+      `;
+      return;
+    }
+
+    let list = allList;
+    if (selectedThemeCategory !== '전체') {
+      list = list.filter((item) => (item.category || '사유') === selectedThemeCategory);
+    }
+    if (selectedThemeKeyword) {
+      const kwObj = THEME_KEYWORDS.find((k) => k.id === selectedThemeKeyword);
+      const terms = kwObj ? kwObj.terms : [selectedThemeKeyword];
+      list = list.filter((item) => {
+        const hay = `${item.questionText || ''} ${item.answer || ''} ${item.category || ''}`;
+        return terms.some((t) => hay.includes(t));
+      });
+    }
+
+    if (list.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon">🏷️</div>
+          <p class="empty-state-title">해당 주제·키워드의 기록이 아직 없어요</p>
+          <p class="empty-state-desc">다른 태그를 선택하거나 ‘전체’를 눌러보세요.</p>
         </div>
       `;
       return;
@@ -500,130 +590,6 @@
     container.innerHTML = html;
     container.querySelectorAll('.entry-card').forEach((card) => {
       card.addEventListener('click', () => openEntryModal(card.dataset.date));
-    });
-  }
-
-  // ---------------- 기록 1b: 주제별 · 키워드별 모아보기 뷰 ----------------
-  let selectedThemeCategory = '전체';
-  let selectedThemeKeyword = '';
-
-  const THEME_KEYWORDS = [
-    { id: '일·번아웃', terms: ['일', '직장', '워라밸', '번아웃', '회복', '보람', '도전'] },
-    { id: '돈·소비', terms: ['돈', '소비', '사치', '가치', '자산', '물건', '비움'] },
-    { id: '관계·거리', terms: ['관계', '사람', '타인', '대화', '거리', '배려', '미움', '사과', '칭찬'] },
-    { id: '가족', terms: ['부모', '가족', '어른', '집'] },
-    { id: '나·자존감', terms: ['나답', '비교', '완벽', '용기', '원칙', '선택', '후회', '행복'] },
-    { id: '불안·쉼', terms: ['불안', '걱정', '고독', '외로움', '여백', '잠', '밤', '쉼', '디톡스'] },
-    { id: '여행·계절', terms: ['여행', '계절', '풍경', '산책', '비', '날씨', '바다'] },
-    { id: '책·취향', terms: ['책', '영화', '음악', '취향', '소울푸드', '커피', '글', '단어'] },
-    { id: '기억·시간', terms: ['기억', '시간', '추억', '과거', '미래', '나이', '10년'] }
-  ];
-
-  function renderThemeView() {
-    const filterBar = document.getElementById('themeFilterBar');
-    const container = document.getElementById('themeEntriesContainer');
-    if (!filterBar || !container) return;
-
-    const allList = getSortedEntries();
-    const catCounts = new Map();
-    allList.forEach((item) => {
-      const cat = item.category || '사유';
-      catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
-    });
-
-    const baseCats = ['에세이', '관점', '사유', '발견', '일상', '취향', '관계', '기억'];
-    const extraCats = Array.from(catCounts.keys()).filter((c) => !baseCats.includes(c));
-    const orderedCats = ['전체', ...baseCats.filter((c) => catCounts.has(c)), ...extraCats];
-
-    const catChipsHtml = orderedCats
-      .map((cat) => {
-        const count = cat === '전체' ? allList.length : (catCounts.get(cat) || 0);
-        const active = selectedThemeCategory === cat ? ' active' : '';
-        return `<button type="button" class="theme-chip${active}" data-theme-cat="${escapeHtml(cat)}">${escapeHtml(cat)} (${count})</button>`;
-      })
-      .join('');
-
-    const kwChipsHtml = THEME_KEYWORDS.map((kw) => {
-      const active = selectedThemeKeyword === kw.id ? ' active' : '';
-      return `<button type="button" class="theme-kw-chip${active}" data-theme-kw="${escapeHtml(kw.id)}">#${escapeHtml(kw.id)}</button>`;
-    }).join('');
-
-    filterBar.innerHTML = `
-      <div class="theme-chip-row">${catChipsHtml}</div>
-      <div class="theme-chip-row">${kwChipsHtml}</div>
-    `;
-
-    filterBar.querySelectorAll('.theme-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        selectedThemeCategory = btn.dataset.themeCat || '전체';
-        renderThemeView();
-      });
-    });
-
-    filterBar.querySelectorAll('.theme-kw-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const kw = btn.dataset.themeKw || '';
-        selectedThemeKeyword = selectedThemeKeyword === kw ? '' : kw;
-        renderThemeView();
-      });
-    });
-
-    let filtered = allList;
-    if (selectedThemeCategory !== '전체') {
-      filtered = filtered.filter((item) => (item.category || '사유') === selectedThemeCategory);
-    }
-    if (selectedThemeKeyword) {
-      const kwObj = THEME_KEYWORDS.find((k) => k.id === selectedThemeKeyword);
-      const terms = kwObj ? kwObj.terms : [selectedThemeKeyword];
-      filtered = filtered.filter((item) => {
-        const hay = `${item.questionText || ''} ${item.answer || ''} ${item.category || ''}`;
-        return terms.some((t) => hay.includes(t));
-      });
-    }
-
-    if (filtered.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state-icon">🏷️</div>
-          <p class="empty-state-title">해당 주제의 기록이 아직 없어요</p>
-          <p class="empty-state-desc">다른 주제나 키워드를 선택해 보시거나,<br/>‘오늘’ 탭에서 새로운 생각을 남겨보세요.</p>
-        </div>
-      `;
-      return;
-    }
-
-    let html = `<div class="entry-list" style="padding-top: 10px;">`;
-    filtered.forEach((item) => {
-      const d = parseDateKey(item.date);
-      const weekday = WEEKDAYS_KO[d.getDay()];
-      const dayStr = `${d.getMonth() + 1}/${d.getDate()}`;
-      const charLen = (item.answer || '').trim().length;
-      html += `
-        <article class="entry-card" data-date="${escapeHtml(item.date)}">
-          <div class="entry-date-badge">
-            <span class="badge-weekday">${d.getFullYear().toString().slice(2)}·${weekday}</span>
-            <span class="badge-day" style="font-size:15px;">${dayStr}</span>
-          </div>
-          <div class="entry-card-content">
-            <p class="entry-card-question">${escapeHtml(item.questionText || '')}</p>
-            <p class="entry-card-answer">${escapeHtml(item.answer || '')}</p>
-            <div class="entry-card-meta">${escapeHtml(item.category || '사유')} · ${charLen}자</div>
-          </div>
-        </article>
-      `;
-    });
-    html += `</div>`;
-    container.innerHTML = html;
-
-    container.querySelectorAll('.entry-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        if (isDesktopMode()) {
-          selectedPcDateKey = card.dataset.date;
-          renderPcDetailPane();
-        } else {
-          openEntryModal(card.dataset.date);
-        }
-      });
     });
   }
 
