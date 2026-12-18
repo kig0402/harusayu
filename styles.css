@@ -908,18 +908,28 @@ html, body {
 }
 
 .memory-question {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: var(--text-secondary);
-  margin: 0 0 8px;
+  color: var(--primary-dark);
+  margin: 0 0 6px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
 }
 
 .memory-answer {
-  font-size: 15px;
-  line-height: 1.68;
+  font-size: 14.5px;
+  line-height: 1.58;
   color: var(--text);
   margin: 0;
-  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 
 .empty-state {
@@ -1229,7 +1239,7 @@ html, body {
 }
 
 .entry-sheet {
-  height: 82dvh;
+  height: 88dvh;
 }
 
 .modal-header {
