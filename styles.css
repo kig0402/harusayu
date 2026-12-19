@@ -525,8 +525,21 @@ html, body {
 }
 
 /* 2-1. 목록 뷰 */
+#subviewList {
+  padding: 0 14px 24px;
+}
+
+.month-group-section {
+  position: relative;
+}
+
 .month-group-title {
-  margin: 8px 4px 12px;
+  position: sticky;
+  top: var(--list-filter-h, 82px);
+  z-index: 4;
+  background: var(--bg);
+  margin: 0 -14px 8px;
+  padding: 12px 18px 8px;
   font-size: 19px;
   font-weight: 700;
   color: var(--text);
@@ -826,6 +839,12 @@ html, body {
   justify-content: center;
 }
 
+.mem-nav-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+  pointer-events: none;
+}
+
 .mem-date-center {
   text-align: center;
 }
@@ -1110,8 +1129,9 @@ html, body {
 .theme-filter-bar {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 6;
   background: var(--bg);
+  margin: 0 -14px;
   padding: 10px 14px 8px;
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -2327,6 +2347,20 @@ body.kb-open .editor-bottom-bar {
 
   .subview-panel {
     padding: 18px 22px 24px;
+  }
+
+  #subviewList {
+    padding: 0 22px 24px;
+  }
+
+  #subviewList .theme-filter-bar {
+    margin: 0 -22px;
+    padding: 12px 22px 10px;
+  }
+
+  #subviewList .month-group-title {
+    margin: 0 -22px 8px;
+    padding: 12px 26px 8px;
   }
 
   .cal-scroll-panel {

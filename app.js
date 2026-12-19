@@ -563,7 +563,7 @@
 
     let html = '';
     groups.forEach((items, ymLabel) => {
-      html += `<h2 class="month-group-title">${escapeHtml(ymLabel)}</h2><div class="entry-list">`;
+      html += `<section class="month-group-section"><h2 class="month-group-title">${escapeHtml(ymLabel)}</h2><div class="entry-list">`;
       items.forEach((item) => {
         const d = parseDateKey(item.date);
         const weekday = WEEKDAYS_KO[d.getDay()];
@@ -584,12 +584,20 @@
           </article>
         `;
       });
-      html += '</div>';
+      html += '</div></section>';
     });
 
     container.innerHTML = html;
     container.querySelectorAll('.entry-card').forEach((card) => {
       card.addEventListener('click', () => openEntryModal(card.dataset.date));
+    });
+
+    requestAnimationFrame(() => {
+      const listPanel = document.getElementById('subviewList');
+      const filterBar = listPanel?.querySelector('.theme-filter-bar');
+      if (listPanel && filterBar) {
+        listPanel.style.setProperty('--list-filter-h', `${filterBar.offsetHeight}px`);
+      }
     });
   }
 
@@ -784,13 +792,26 @@
 
   let memAnimating = false;
 
+  function isMemoryAtOrAfterToday() {
+    return toDateKey(memoryRefDate) >= toDateKey(new Date());
+  }
+
   function renderMemoryView() {
+    const today = new Date();
+    if (toDateKey(memoryRefDate) > toDateKey(today)) {
+      memoryRefDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    }
+    const atToday = isMemoryAtOrAfterToday();
+
     const prevDate = new Date(memoryRefDate.getFullYear(), memoryRefDate.getMonth(), memoryRefDate.getDate() - 1);
     const nextDate = new Date(memoryRefDate.getFullYear(), memoryRefDate.getMonth(), memoryRefDate.getDate() + 1);
 
     const m = memoryRefDate.getMonth() + 1;
     const d = memoryRefDate.getDate();
     document.getElementById('memDateTitle').textContent = `${m}월 ${d}일`;
+
+    const nextBtn = document.getElementById('btnMemNextDay');
+    if (nextBtn) nextBtn.disabled = atToday;
 
     const prevSlide = document.getElementById('memSlidePrev');
     const currSlide = document.getElementById('memSlideCurr');
@@ -800,7 +821,7 @@
     if (prevSlide && currSlide && nextSlide && track) {
       prevSlide.innerHTML = buildMemorySlideHtml(prevDate);
       currSlide.innerHTML = buildMemorySlideHtml(memoryRefDate);
-      nextSlide.innerHTML = buildMemorySlideHtml(nextDate);
+      nextSlide.innerHTML = atToday ? '' : buildMemorySlideHtml(nextDate);
       bindMemorySlideClicks(currSlide);
 
       track.classList.remove('is-animating');
@@ -810,6 +831,7 @@
 
   function animateMemoryShift(deltaDays) {
     if (memAnimating) return;
+    if (deltaDays > 0 && isMemoryAtOrAfterToday()) return;
     const track = document.getElementById('memoryCarouselTrack');
     if (!track) return;
 
@@ -875,6 +897,13 @@
         }
         if (lockMode !== 'h') return;
 
+        // 오늘 날짜에서는 미래(다음 날) 방향 스와이프 차단
+        if (dx < 0 && isMemoryAtOrAfterToday()) {
+          currentDx = 0;
+          track.style.transform = 'translate3d(-33.333333%, 0, 0)';
+          return;
+        }
+
         currentDx = dx;
         track.style.transform = `translate3d(calc(-33.333333% + ${dx}px), 0, 0)`;
       },
@@ -890,8 +919,8 @@
       if (currentDx > threshold) {
         // 좌 -> 우 드래그: 왼쪽에 있던 어제(-1일)로 이동
         animateMemoryShift(-1);
-      } else if (currentDx < -threshold) {
-        // 우 -> 좌 드래그: 오른쪽에 있던 내일(+1일)로 이동
+      } else if (currentDx < -threshold && !isMemoryAtOrAfterToday()) {
+        // 우 -> 좌 드래그: 오른쪽에 있던 내일(+1일)로 이동 (오늘 이후 차단)
         animateMemoryShift(1);
       } else {
         // 임계치 미만: 현재 위치로 부드럽게 복귀 (튕김 없음)
