@@ -148,8 +148,9 @@ html, body {
   transition: background 0.15s;
 }
 
-.header-icon-btn:active {
-  background: rgba(255, 255, 255, 0.2);
+.header-icon-btn:active,
+.header-icon-btn.active {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .header-avatar-btn {
@@ -1123,6 +1124,11 @@ html, body {
 .bottom-nav.bottom-nav-5 {
   grid-template-columns: repeat(5, 1fr);
   padding: 4px 4px calc(4px + var(--safe-bottom));
+}
+
+.bottom-nav.bottom-nav-5 .bottom-nav-btn svg {
+  width: 44px;
+  padding: 3px 11px;
 }
 
 /* 주제별 모아보기 필터 바 */

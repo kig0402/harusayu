@@ -355,21 +355,9 @@
         saveTodayDraft(todayInput.value);
       }
     }
+    if (tabName !== 'settings') lastNonSettingsTab = tabName;
     activeTab = tabName;
     document.querySelectorAll('.tab-panel').forEach((el) => el.classList.remove('active'));
-    document.querySelectorAll('#bottomNavMain .bottom-nav-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === tabName);
-    });
-
-    const mainNav = document.getElementById('bottomNavMain');
-    const recordsNav = document.getElementById('bottomNavRecords');
-    if (tabName === 'records') {
-      mainNav.classList.add('hidden');
-      recordsNav.classList.remove('hidden');
-    } else {
-      recordsNav.classList.add('hidden');
-      mainNav.classList.remove('hidden');
-    }
 
     if (tabName === 'today') {
       todayEditMode = false;
@@ -394,20 +382,32 @@
       renderReminders();
       if (isDesktopMode()) renderPcDetailPane();
     }
+    syncBottomNavActive();
     syncPcSidebarActive();
+  }
+
+  let lastNonSettingsTab = 'today';
+
+  function syncBottomNavActive() {
+    document.querySelectorAll('#bottomNavMain .bottom-nav-btn').forEach((btn) => {
+      const t = btn.dataset.tab;
+      const sv = btn.dataset.subview;
+      const isActive = t === 'records' ? (activeTab === 'records' && activeSubview === sv) : activeTab === t;
+      btn.classList.toggle('active', isActive);
+    });
+    const settingsBtn = document.getElementById('btnSettingsOpen');
+    if (settingsBtn) settingsBtn.classList.toggle('active', activeTab === 'settings');
   }
 
   function switchSubview(subviewName) {
     if (!SUBVIEWS.includes(subviewName)) return;
     activeSubview = subviewName;
-    document.querySelectorAll('#bottomNavRecords .bottom-nav-btn[data-subview]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.subview === subviewName);
-    });
     document.querySelectorAll('.subview-panel').forEach((p) => p.classList.remove('active'));
     if (subviewName === 'list') document.getElementById('subviewList').classList.add('active');
     if (subviewName === 'calendar') document.getElementById('subviewCalendar').classList.add('active');
     if (subviewName === 'memory') document.getElementById('subviewMemory').classList.add('active');
     renderActiveSubview();
+    syncBottomNavActive();
     syncPcSidebarActive();
   }
 
@@ -1710,25 +1710,32 @@
 
   // ---------------- 이벤트 바인딩 ----------------
   function bindEvents() {
-    // 기본 하단 네비게이션
+    // 하단 5개 탭 네비게이션 (오늘 · 목록 · 캘린더 · 추억 · 통계)
     document.querySelectorAll('#bottomNavMain .bottom-nav-btn').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-
-    // 기록 전용 하단 네비게이션 (← · 목록 · 캘린더 · 추억)
-    document.getElementById('btnRecordsBack').addEventListener('click', () => {
-      switchTab('today');
-    });
-
-    document.querySelectorAll('#bottomNavRecords .bottom-nav-btn[data-subview]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const target = btn.dataset.subview;
-        if (activeSubview === target) {
-          resetSubviewToToday(target);
-        } else {
-          switchSubview(target);
+        const tab = btn.dataset.tab;
+        const sub = btn.dataset.subview;
+        if (tab === 'records' && sub) {
+          if (activeTab === 'records' && activeSubview === sub) {
+            resetSubviewToToday(sub);
+          } else {
+            activeSubview = sub;
+            switchTab('records');
+            switchSubview(sub);
+          }
+        } else if (tab) {
+          switchTab(tab);
         }
       });
+    });
+
+    // 상단 우측 톱니바퀴 설정 버튼
+    document.getElementById('btnSettingsOpen')?.addEventListener('click', () => {
+      if (activeTab === 'settings') {
+        switchTab(lastNonSettingsTab || 'today');
+      } else {
+        switchTab('settings');
+      }
     });
 
     // 오늘 탭: 질문 교체 & 직접 쓰기
