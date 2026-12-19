@@ -11,13 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.7.5" />
+  <link rel="stylesheet" href="styles.css?v=1.7.6" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.7.5" defer></script>
-  <script src="app.js?v=1.7.5" defer></script>
+  <script src="questions.js?v=1.7.6" defer></script>
+  <script src="app.js?v=1.7.6" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -277,7 +277,8 @@
             <div class="settings-row">
               <span>테마</span>
               <div class="segmented-control" id="themeControl">
-                <button type="button" data-theme="light" class="active">라이트</button>
+                <button type="button" data-theme="auto" class="active">자동</button>
+                <button type="button" data-theme="light">주간</button>
                 <button type="button" data-theme="sepia">종이</button>
                 <button type="button" data-theme="dark">다크</button>
               </div>

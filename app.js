@@ -61,10 +61,15 @@
   // ---------------- 상태 ----------------
   let entries = loadJSON(STORAGE_ENTRIES_KEY, {});
   let settings = Object.assign(
-    { theme: 'light', fontSize: 'md', reminders: [], updatedAt: 0 },
+    { theme: 'auto', fontSize: 'md', reminders: [], updatedAt: 0 },
     loadJSON(STORAGE_SETTINGS_KEY, {})
   );
   if (!Array.isArray(settings.reminders)) settings.reminders = [];
+  if (!localStorage.getItem('harusayu-theme-auto-v1')) {
+    if (settings.theme === 'light' || !settings.theme) settings.theme = 'auto';
+    try { localStorage.setItem('harusayu-theme-auto-v1', '1'); } catch {}
+    saveSettingsLocal();
+  }
 
   let activeTab = 'today';
   let activeSubview = 'list';
@@ -1280,21 +1285,39 @@
     });
   }
 
+  const systemDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function resolveEffectiveTheme() {
+    const mode = settings.theme || 'auto';
+    if (mode === 'auto') {
+      return systemDarkQuery && systemDarkQuery.matches ? 'dark' : 'light';
+    }
+    return mode;
+  }
+
   function applySettingsToDOM() {
-    document.documentElement.setAttribute('data-theme', settings.theme || 'light');
+    const mode = settings.theme || 'auto';
+    const effective = resolveEffectiveTheme();
+    document.documentElement.setAttribute('data-theme', effective);
     document.documentElement.setAttribute('data-font-size', settings.fontSize || 'md');
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.content =
-        settings.theme === 'dark' ? '#15202B' : settings.theme === 'sepia' ? '#7A5C38' : '#2AA8F2';
+        effective === 'dark' ? '#15202B' : effective === 'sepia' ? '#7A5C38' : '#2AA8F2';
     }
 
     document.querySelectorAll('#themeControl button').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.theme === (settings.theme || 'light'));
+      btn.classList.toggle('active', btn.dataset.theme === mode);
     });
     document.querySelectorAll('#fontSizeControl button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.size === (settings.fontSize || 'md'));
+    });
+  }
+
+  if (systemDarkQuery && typeof systemDarkQuery.addEventListener === 'function') {
+    systemDarkQuery.addEventListener('change', () => {
+      if ((settings.theme || 'auto') === 'auto') applySettingsToDOM();
     });
   }
 
