@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -33,9 +34,37 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var rootView: FrameLayout
     private val appUrl = "https://kig0402.github.io/harusayu/"
     private val statusBlue = Color.parseColor("#2AA8F2")
     private val navWhite = Color.parseColor("#FFFFFF")
+
+    private fun isSystemNightMode(): Boolean {
+        val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return uiMode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun applySystemBars(theme: String) {
+        val statusColor = when (theme) {
+            "dark" -> Color.parseColor("#15202B")
+            "sepia" -> Color.parseColor("#7A5C38")
+            else -> statusBlue
+        }
+        val navColor = when (theme) {
+            "dark" -> Color.parseColor("#19212B")
+            "sepia" -> Color.parseColor("#FDFBF7")
+            else -> navWhite
+        }
+        @Suppress("DEPRECATION")
+        window.statusBarColor = statusColor
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = navColor
+        if (::rootView.isInitialized) rootView.setBackgroundColor(statusColor)
+
+        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = false
+        insetsController.isAppearanceLightNavigationBars = (theme != "dark")
+    }
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private val filePickerLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -51,22 +80,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        @Suppress("DEPRECATION")
-        window.statusBarColor = statusBlue
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = navWhite
-
-        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-        insetsController.isAppearanceLightStatusBars = false
-        insetsController.isAppearanceLightNavigationBars = true
+        val initialTheme = if (isSystemNightMode()) "dark" else "light"
+        applySystemBars(initialTheme)
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(statusBlue)
+            setBackgroundColor(if (initialTheme == "dark") Color.parseColor("#15202B") else statusBlue)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
+        rootView = root
 
         webView = WebView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -165,7 +189,26 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(appUrl)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript("window.onNativeThemeChanged && window.onNativeThemeChanged()", null)
+        }
+    }
+
     inner class DownloadBridge {
+        @JavascriptInterface
+        fun isSystemDark(): Boolean {
+            return isSystemNightMode()
+        }
+
+        @JavascriptInterface
+        fun setTheme(effectiveTheme: String) {
+            runOnUiThread {
+                applySystemBars(effectiveTheme)
+            }
+        }
+
         @JavascriptInterface
         fun syncReminders(jsonStr: String) {
             runOnUiThread {

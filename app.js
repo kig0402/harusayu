@@ -1287,10 +1287,19 @@
 
   const systemDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
+  function isDeviceDarkMode() {
+    if (window.HaruSayuAndroid && typeof window.HaruSayuAndroid.isSystemDark === 'function') {
+      try {
+        return Boolean(window.HaruSayuAndroid.isSystemDark());
+      } catch {}
+    }
+    return Boolean(systemDarkQuery && systemDarkQuery.matches);
+  }
+
   function resolveEffectiveTheme() {
     const mode = settings.theme || 'auto';
     if (mode === 'auto') {
-      return systemDarkQuery && systemDarkQuery.matches ? 'dark' : 'light';
+      return isDeviceDarkMode() ? 'dark' : 'light';
     }
     return mode;
   }
@@ -1306,6 +1315,9 @@
       metaTheme.content =
         effective === 'dark' ? '#15202B' : effective === 'sepia' ? '#7A5C38' : '#2AA8F2';
     }
+    if (window.HaruSayuAndroid && typeof window.HaruSayuAndroid.setTheme === 'function') {
+      try { window.HaruSayuAndroid.setTheme(effective); } catch {}
+    }
 
     document.querySelectorAll('#themeControl button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.theme === mode);
@@ -1314,6 +1326,10 @@
       btn.classList.toggle('active', btn.dataset.size === (settings.fontSize || 'md'));
     });
   }
+
+  window.onNativeThemeChanged = () => {
+    if ((settings.theme || 'auto') === 'auto') applySettingsToDOM();
+  };
 
   if (systemDarkQuery && typeof systemDarkQuery.addEventListener === 'function') {
     systemDarkQuery.addEventListener('change', () => {
