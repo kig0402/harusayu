@@ -235,9 +235,16 @@
     const todayKey = toDateKey(now);
     const existing = entries[todayKey];
     const draft = loadTodayDraft();
-    const hasDraftForToday = Boolean(
+    const isDraftNewer = Boolean(
       draft &&
       draft.date === todayKey &&
+      (!existing || (draft.updatedAt || 0) > (existing.updatedAt || 0))
+    );
+    if (draft && draft.date === todayKey && !isDraftNewer) {
+      clearTodayDraft();
+    }
+    const hasDraftForToday = Boolean(
+      isDraftNewer &&
       (draft.text || '').trim().length > 0 &&
       draft.text !== (existing?.answer || '')
     );
@@ -1047,6 +1054,9 @@
     }
 
     if (modalEditingDateKey === toDateKey(new Date())) {
+      clearTimeout(autosaveTimer);
+      clearTodayDraft();
+      todayEditMode = false;
       renderTodayTab();
     }
     if (activeTab === 'records') {
@@ -1064,7 +1074,12 @@
     saveEntriesLocal();
     scheduleFirebaseSync([targetKey], true);
 
-    if (targetKey === toDateKey(new Date())) renderTodayTab();
+    if (targetKey === toDateKey(new Date())) {
+      clearTimeout(autosaveTimer);
+      clearTodayDraft();
+      todayEditMode = false;
+      renderTodayTab();
+    }
     if (activeTab === 'records') renderActiveSubview();
     updateStats();
     closeEntryModal();
@@ -1890,6 +1905,34 @@
       if (!modalEditingDateKey) return;
       const qVal = document.getElementById('entryModalQuestionInput').value.trim() || '오늘의 사유';
       const aVal = document.getElementById('entryModalAnswerInput').value;
+      if (aVal.trim().length >= 10) {
+        const prev = entries[modalEditingDateKey];
+        const cat = document.getElementById('entryModalCategory')?.textContent || prev?.category || '사유';
+        if (!prev || prev.answer !== aVal || (prev.questionText || '') !== qVal) {
+          const nowTs = Date.now();
+          entries[modalEditingDateKey] = {
+            date: modalEditingDateKey,
+            questionId: prev?.questionId || 'custom',
+            questionText: qVal,
+            category: cat,
+            answer: aVal,
+            advice: prev?.advice || null,
+            createdAt: prev?.createdAt || nowTs,
+            updatedAt: nowTs
+          };
+          saveEntriesLocal();
+          scheduleFirebaseSync([modalEditingDateKey]);
+          if (modalEditingDateKey === toDateKey(new Date())) {
+            clearTimeout(autosaveTimer);
+            clearTodayDraft();
+            todayEditMode = false;
+            renderTodayTab();
+          }
+          if (activeTab === 'records') renderActiveSubview();
+          updateStats();
+        }
+        setEntryModalEditMode(false);
+      }
       openAdviceModalFor(modalEditingDateKey, qVal, aVal, false);
     });
     document.getElementById('entryModalAnswerInput').addEventListener('input', updateEntryModalMeta);
@@ -2483,20 +2526,43 @@
   let adviceInFlight = false;
 
   async function openAdviceModalFor(dateKey, questionText, answerText, forceRefresh = false) {
-    const answer = String(answerText || '').trim();
+    const rawAnswer = String(answerText || '');
+    const answer = rawAnswer.trim();
     if (answer.length < 10) {
       showToast('조언을 받으려면 생각을 10자 이상 적어주세요.');
       return;
     }
     if (adviceInFlight) return; // 중복 클릭으로 요청이 여러 번 나가 사용량을 낭비하지 않도록
 
-    // 오늘 글이 아직 저장 전이면 먼저 저장 → 조언이 그 날짜 기록에 확실히 붙도록
-    if (dateKey === toDateKey(new Date())) {
-      clearTimeout(autosaveTimer);
-      saveTodayAnswer(false);
+    // 조언 요청 직전, 전달된 최신 본문이 아직 저장되지 않았으면 해당 날짜 기록에 먼저 저장
+    // (오늘 탭이 아닌 다른 탭에서 수정한 경우 #todayAnswerInput의 이전 글로 덮어쓰지 않도록 전달받은 rawAnswer 기준 저장)
+    const existingEntry = entries[dateKey];
+    if (!existingEntry || existingEntry.answer !== rawAnswer) {
+      const nowTs = Date.now();
+      const isToday = dateKey === toDateKey(new Date());
+      entries[dateKey] = {
+        date: dateKey,
+        questionId: existingEntry?.questionId || (isToday ? (todayQuestion?.id || 'q') : 'custom'),
+        questionText: questionText || existingEntry?.questionText || (isToday ? todayQuestion?.text : '') || '',
+        category: existingEntry?.category || (isToday ? (todayQuestion?.category || '사유') : '사유'),
+        answer: rawAnswer,
+        advice: existingEntry?.advice || null,
+        createdAt: existingEntry?.createdAt || nowTs,
+        updatedAt: nowTs
+      };
+      saveEntriesLocal();
+      scheduleFirebaseSync([dateKey]);
+      if (isToday) {
+        clearTimeout(autosaveTimer);
+        clearTodayDraft();
+        todayEditMode = false;
+        renderTodayTab();
+      }
+      if (activeTab === 'records') renderActiveSubview();
+      updateStats();
     }
 
-    adviceContext = { dateKey, questionText, answerText: answer };
+    adviceContext = { dateKey, questionText, answerText: rawAnswer };
     document.getElementById('adviceModal').classList.remove('hidden');
 
     const saved = !forceRefresh ? getSavedAdvice(dateKey) : null;
@@ -2812,7 +2878,12 @@
           showToast('기록을 저장했어요.');
         }
         pcDetailEditMode = false;
-        if (dateKey === toDateKey(new Date())) renderTodayTab();
+        if (dateKey === toDateKey(new Date())) {
+          clearTimeout(autosaveTimer);
+          clearTodayDraft();
+          todayEditMode = false;
+          renderTodayTab();
+        }
         if (activeTab === 'records') renderActiveSubview();
         updateStats();
         renderPcDetailPane();
@@ -2825,7 +2896,12 @@
         scheduleFirebaseSync([dateKey], true);
         selectedPcDateKey = null;
         pcDetailEditMode = false;
-        if (dateKey === toDateKey(new Date())) renderTodayTab();
+        if (dateKey === toDateKey(new Date())) {
+          clearTimeout(autosaveTimer);
+          clearTodayDraft();
+          todayEditMode = false;
+          renderTodayTab();
+        }
         if (activeTab === 'records') renderActiveSubview();
         updateStats();
         renderPcDetailPane();
@@ -2833,13 +2909,19 @@
       });
 
       document.getElementById('pcDetailAdviceBtn')?.addEventListener('click', () => {
-        const aVal = document.getElementById('pcDetailAnswerInput')?.value || entry.answer || '';
+        const ta = document.getElementById('pcDetailAnswerInput');
+        const aVal = ta ? ta.value : (entry.answer || '');
+        if (aVal.trim().length >= 10) pcDetailEditMode = false;
         openAdviceModalFor(dateKey, entry.questionText || '오늘의 사유', aVal, false);
+        if (isDesktopMode()) renderPcDetailPane();
       });
 
       document.getElementById('pcDetailAdviceRetry')?.addEventListener('click', () => {
-        const aVal = document.getElementById('pcDetailAnswerInput')?.value || entry.answer || '';
+        const ta = document.getElementById('pcDetailAnswerInput');
+        const aVal = ta ? ta.value : (entry.answer || '');
+        if (aVal.trim().length >= 10) pcDetailEditMode = false;
         openAdviceModalFor(dateKey, entry.questionText || '오늘의 사유', aVal, true);
+        if (isDesktopMode()) renderPcDetailPane();
       });
       return;
     }
