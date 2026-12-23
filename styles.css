@@ -1489,6 +1489,21 @@ html, body {
   cursor: pointer;
 }
 
+.btn-danger-sm {
+  background: var(--danger);
+  color: #FFFFFF;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-danger-sm:active {
+  opacity: 0.85;
+}
+
 .btn-icon-close {
   background: transparent;
   border: none;
@@ -1781,6 +1796,10 @@ body.kb-open .editor-bottom-bar {
 /* ==================== 글쓰기 알림 설정 ==================== */
 .advice-backdrop {
   z-index: 120;
+}
+
+.confirm-backdrop {
+  z-index: 130;
 }
 
 .settings-card-header-row {

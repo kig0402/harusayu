@@ -11,13 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.7.8" />
+  <link rel="stylesheet" href="styles.css?v=1.7.9" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.7.8" defer></script>
-  <script src="app.js?v=1.7.8" defer></script>
+  <script src="questions.js?v=1.7.9" defer></script>
+  <script src="app.js?v=1.7.9" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -553,6 +553,18 @@
       <div class="modal-footer">
         <button id="btnAdviceKeySetting" class="btn-ghost-sm" type="button">API 키 설정</button>
         <button id="btnAdviceRetry" class="btn-primary-sm" type="button">다시 조언 받기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 모달: 기록 삭제 확인 ==================== -->
+  <div id="deleteConfirmModal" class="modal-backdrop confirm-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="deleteConfirmTitle" aria-describedby="deleteConfirmDesc">
+    <div class="modal-dialog delete-confirm-dialog">
+      <h3 id="deleteConfirmTitle" class="dialog-title">⚠️ 기록을 삭제하시겠습니까?</h3>
+      <p id="deleteConfirmDesc" class="dialog-desc">삭제한 기록은 되돌릴 수 없습니다.</p>
+      <div class="dialog-actions">
+        <button id="btnCancelDeleteConfirm" class="btn-ghost-sm" type="button">취소</button>
+        <button id="btnOkDeleteConfirm" class="btn-danger-sm" type="button">삭제하기</button>
       </div>
     </div>
   </div>

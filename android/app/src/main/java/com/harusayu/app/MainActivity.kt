@@ -163,7 +163,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 val closeModalJs = """
                     (function() {
-                      var modals = ['searchModal', 'entryModal', 'customQModal', 'fbAccountModal'];
+                      var modals = ['deleteConfirmModal', 'adviceModal', 'searchModal', 'entryModal', 'customQModal', 'fbAccountModal'];
                       for (var i = 0; i < modals.length; i++) {
                         var el = document.getElementById(modals[i]);
                         if (el && !el.classList.contains('hidden')) {

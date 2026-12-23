@@ -1066,24 +1066,49 @@
     closeEntryModal();
   }
 
+  let pendingDeleteCallback = null;
+
+  function openDeleteConfirmModal(dateKey, onConfirm) {
+    const modal = document.getElementById('deleteConfirmModal');
+    const descEl = document.getElementById('deleteConfirmDesc');
+    if (!modal) {
+      if (confirm('이 날의 기록을 정말 삭제할까요?')) onConfirm();
+      return;
+    }
+    const d = parseDateKey(dateKey);
+    if (descEl) {
+      descEl.innerHTML = `${escapeHtml(formatFullDateKo(dateKey))} (${WEEKDAYS_KO[d.getDay()]})의 기록을 삭제합니다.<br/>삭제한 글은 되돌릴 수 없습니다.`;
+    }
+    pendingDeleteCallback = onConfirm;
+    modal.classList.remove('hidden');
+  }
+
+  function closeDeleteConfirmModal() {
+    const modal = document.getElementById('deleteConfirmModal');
+    if (modal) modal.classList.add('hidden');
+    pendingDeleteCallback = null;
+  }
+
   function deleteEntryModal() {
     if (!modalEditingDateKey || !entries[modalEditingDateKey]) return;
-    if (!confirm('이 날의 기록을 정말 삭제할까요?')) return;
     const targetKey = modalEditingDateKey;
-    delete entries[targetKey];
-    saveEntriesLocal();
-    scheduleFirebaseSync([targetKey], true);
+    openDeleteConfirmModal(targetKey, () => {
+      if (!entries[targetKey]) return;
+      delete entries[targetKey];
+      saveEntriesLocal();
+      scheduleFirebaseSync([targetKey], true);
 
-    if (targetKey === toDateKey(new Date())) {
-      clearTimeout(autosaveTimer);
-      clearTodayDraft();
-      todayEditMode = false;
-      renderTodayTab();
-    }
-    if (activeTab === 'records') renderActiveSubview();
-    updateStats();
-    closeEntryModal();
-    showToast('기록을 삭제했어요.');
+      if (targetKey === toDateKey(new Date())) {
+        clearTimeout(autosaveTimer);
+        clearTodayDraft();
+        todayEditMode = false;
+        renderTodayTab();
+      }
+      if (activeTab === 'records') renderActiveSubview();
+      updateStats();
+      closeEntryModal();
+      showToast('기록을 삭제했어요.');
+    });
   }
 
   // ---------------- 검색 모달 ----------------
@@ -1901,6 +1926,12 @@
     });
     document.getElementById('btnSaveEntryModal').addEventListener('click', saveEntryModal);
     document.getElementById('btnDeleteEntry').addEventListener('click', deleteEntryModal);
+    document.getElementById('btnCancelDeleteConfirm')?.addEventListener('click', closeDeleteConfirmModal);
+    document.getElementById('btnOkDeleteConfirm')?.addEventListener('click', () => {
+      const cb = pendingDeleteCallback;
+      closeDeleteConfirmModal();
+      if (typeof cb === 'function') cb();
+    });
     document.getElementById('btnAdviceEntryModal').addEventListener('click', () => {
       if (!modalEditingDateKey) return;
       const qVal = document.getElementById('entryModalQuestionInput').value.trim() || '오늘의 사유';
@@ -2890,22 +2921,24 @@
       });
 
       document.getElementById('pcDetailDeleteBtn')?.addEventListener('click', () => {
-        if (!confirm('이 날의 기록을 정말 삭제할까요?')) return;
-        delete entries[dateKey];
-        saveEntriesLocal();
-        scheduleFirebaseSync([dateKey], true);
-        selectedPcDateKey = null;
-        pcDetailEditMode = false;
-        if (dateKey === toDateKey(new Date())) {
-          clearTimeout(autosaveTimer);
-          clearTodayDraft();
-          todayEditMode = false;
-          renderTodayTab();
-        }
-        if (activeTab === 'records') renderActiveSubview();
-        updateStats();
-        renderPcDetailPane();
-        showToast('기록을 삭제했어요.');
+        openDeleteConfirmModal(dateKey, () => {
+          if (!entries[dateKey]) return;
+          delete entries[dateKey];
+          saveEntriesLocal();
+          scheduleFirebaseSync([dateKey], true);
+          selectedPcDateKey = null;
+          pcDetailEditMode = false;
+          if (dateKey === toDateKey(new Date())) {
+            clearTimeout(autosaveTimer);
+            clearTodayDraft();
+            todayEditMode = false;
+            renderTodayTab();
+          }
+          if (activeTab === 'records') renderActiveSubview();
+          updateStats();
+          renderPcDetailPane();
+          showToast('기록을 삭제했어요.');
+        });
       });
 
       document.getElementById('pcDetailAdviceBtn')?.addEventListener('click', () => {
