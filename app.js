@@ -396,6 +396,7 @@
     }
     syncBottomNavActive();
     syncPcSidebarActive();
+    navSyncView();
   }
 
   let lastNonSettingsTab = 'today';
@@ -421,6 +422,7 @@
     renderActiveSubview();
     syncBottomNavActive();
     syncPcSidebarActive();
+    navSyncView();
   }
 
   function resetSubviewToToday(subviewName) {
@@ -537,6 +539,7 @@
           <p class="empty-state-desc">‘오늘’ 탭에서 가벼운 질문 하나에<br/>짧은 생각을 적어보세요.</p>
         </div>
       `;
+      navSyncView();
       return;
     }
 
@@ -561,6 +564,7 @@
           <p class="empty-state-desc">다른 태그를 선택하거나 ‘전체’를 눌러보세요.</p>
         </div>
       `;
+      navSyncView();
       return;
     }
 
@@ -611,6 +615,7 @@
         listPanel.style.setProperty('--list-filter-h', `${filterBar.offsetHeight}px`);
       }
     });
+    navSyncView();
   }
 
   // ---------------- 기록 2: 캘린더 뷰 (Day One 상하 스크롤 월별 구분 + 년월 점프) ----------------
@@ -839,6 +844,7 @@
       track.classList.remove('is-animating');
       track.style.transform = 'translate3d(-33.333333%, 0, 0)';
     }
+    navSyncView();
   }
 
   function animateMemoryShift(deltaDays) {
@@ -975,6 +981,7 @@
       pcDetailEditMode = false;
       highlightPcSelectedDate();
       renderPcDetailPane();
+      navSyncView();
       return;
     }
 
@@ -1286,7 +1293,10 @@
     }
 
     const top5Box = document.getElementById('top5List');
-    if (!top5Box) return;
+    if (!top5Box) {
+      navSyncView();
+      return;
+    }
     if (scored.length === 0) {
       top5Box.innerHTML = `
         <div class="top5-empty">
@@ -1295,6 +1305,7 @@
           100점 만점 평가와 함께 TOP 5가 기록됩니다.
         </div>
       `;
+      navSyncView();
       return;
     }
 
@@ -1323,6 +1334,7 @@
     top5Box.querySelectorAll('.top5-item').forEach((el) => {
       el.addEventListener('click', () => openEntryModal(el.dataset.date));
     });
+    navSyncView();
   }
 
   const systemDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1796,7 +1808,10 @@
         const sub = btn.dataset.subview;
         if (tab === 'records' && sub) {
           if (activeTab === 'records' && activeSubview === sub) {
+            // 같은 탭을 다시 누르면 필터·날짜를 오늘로 되돌린다 → 화면 안에서 되돌아가는 동작이므로 이전 항목을 다시 사용
+            if (sub !== 'calendar') navBackIntent = true;
             resetSubviewToToday(sub);
+            navBackIntent = false;
           } else {
             activeSubview = sub;
             switchTab('records');
@@ -1811,7 +1826,9 @@
     // 상단 우측 톱니바퀴 설정 버튼
     document.getElementById('btnSettingsOpen')?.addEventListener('click', () => {
       if (activeTab === 'settings') {
+        navBackIntent = true;
         switchTab(lastNonSettingsTab || 'today');
+        navBackIntent = false;
       } else {
         switchTab('settings');
       }
@@ -2918,6 +2935,7 @@
         if (activeTab === 'records') renderActiveSubview();
         updateStats();
         renderPcDetailPane();
+        navSyncView();
       });
 
       document.getElementById('pcDetailDeleteBtn')?.addEventListener('click', () => {
@@ -2937,6 +2955,7 @@
           if (activeTab === 'records') renderActiveSubview();
           updateStats();
           renderPcDetailPane();
+          navSyncView();
           showToast('기록을 삭제했어요.');
         });
       });
@@ -3022,7 +3041,9 @@
         const sub = btn.dataset.pcSubview;
         if (tab === 'records' && sub) {
           if (activeTab === 'records' && activeSubview === sub) {
+            if (sub !== 'calendar') navBackIntent = true;
             resetSubviewToToday(sub);
+            navBackIntent = false;
           } else {
             switchTab('records');
             switchSubview(sub);
@@ -3038,6 +3059,295 @@
     });
   }
 
+  // ---------------- 엣지 스와이프 · 뒤로가기(popstate) 내비게이션 ----------------
+  /* [harusayu-nav-back] 시작
+     갤럭시 엣지 스와이프와 Android 뒤로가기는 MainActivity의 WebView.goBack() → window popstate 로 들어온다.
+     1) 모달이 열려 있으면 가장 위에 있는 모달부터 앱의 원래 닫기 동작(닫기 버튼과 같은 처리)으로 닫는다.
+     2) 모달이 없으면 직전에 보던 탭/서브뷰(목록·캘린더·추억)/목록 필터/추억 날짜/통계 연도/PC 상세 선택으로 되돌아간다.
+     3) 최초 화면(오늘 탭, 기본 상태)에서 한 번 더 스와이프하면 WebView가 앱을 종료한다.
+     닫기 버튼 등 UI로 닫거나 화면 안에서 되돌아가면 브라우저 히스토리도 같은 만큼 맞춰
+     다음 스와이프가 한 번에 올바른 곳으로 가게 한다. */
+  let navReady = false;
+  let navSeq = 0;
+  let navViewStack = [];      // 화면 스택 [{id, key, snap}] — 아래가 최초 화면
+  let navOverlayStack = [];   // 열린 모달 [{id, el}] — 마지막이 가장 위
+  let navHistIds = [0];       // 브라우저 히스토리 항목과 1:1인 논리 항목 id (navHistIds[0] = 최초 항목)
+  let navHistPos = 0;
+  let navGoPending = false;
+  let navApplyingPop = false;
+  let navReconcileQueued = false;
+  let navBackIntent = false;
+  const NAV_MARK = 'haruSayuNav';
+  // 모달별 원래 닫기 동작 (닫기 버튼과 같은 처리)
+  const NAV_OVERLAY_CLOSERS = {
+    searchModal: () => document.getElementById('searchModal')?.classList.add('hidden'),
+    entryModal: closeEntryModal,
+    customQModal: () => document.getElementById('customQModal')?.classList.add('hidden'),
+    fbAccountModal: () => document.getElementById('fbAccountModal')?.classList.add('hidden'),
+    monthPickerModal: () => document.getElementById('monthPickerModal')?.classList.add('hidden'),
+    reminderModal: () => document.getElementById('reminderModal')?.classList.add('hidden'),
+    adviceModal: () => document.getElementById('adviceModal')?.classList.add('hidden'),
+    deleteConfirmModal: closeDeleteConfirmModal
+  };
+
+  function navStateOf(id) {
+    const o = {};
+    o[NAV_MARK] = 1;
+    o.id = id;
+    return o;
+  }
+
+  function navStateId(st) {
+    return st && typeof st === 'object' && st[NAV_MARK] === 1 && typeof st.id === 'number' ? st.id : -1;
+  }
+
+  function navViewKey() {
+    let k = activeTab;
+    if (activeTab === 'records') {
+      k += `|sub:${activeSubview}`;
+      if (activeSubview === 'list') {
+        if (selectedThemeCategory && selectedThemeCategory !== '전체') k += `|cat:${selectedThemeCategory}`;
+        if (selectedThemeKeyword) k += `|kw:${selectedThemeKeyword}`;
+      } else if (activeSubview === 'memory') {
+        k += `|day:${toDateKey(memoryRefDate)}`;
+      }
+    } else if (activeTab === 'stats') {
+      if (selectedStatsYear && selectedStatsYear !== 'all') k += `|year:${selectedStatsYear}`;
+    }
+    if (selectedPcDateKey) k += `|pc:${selectedPcDateKey}`;
+    return k;
+  }
+
+  function navViewSnap() {
+    return {
+      tab: activeTab,
+      subview: activeSubview,
+      cat: selectedThemeCategory,
+      kw: selectedThemeKeyword,
+      memDay: toDateKey(memoryRefDate),
+      statsYear: selectedStatsYear,
+      pcDate: selectedPcDateKey || null
+    };
+  }
+
+  function navApplyViewSnap(snap) {
+    if (!snap) return;
+    const prevPc = selectedPcDateKey;
+    const prevCat = selectedThemeCategory;
+    const prevKw = selectedThemeKeyword;
+    const prevMemDay = toDateKey(memoryRefDate);
+    const prevStatsYear = selectedStatsYear;
+    selectedThemeCategory = snap.cat || '전체';
+    selectedThemeKeyword = snap.kw || '';
+    if (snap.memDay) memoryRefDate = parseDateKey(snap.memDay);
+    selectedStatsYear = snap.statsYear || 'all';
+    selectedPcDateKey = snap.pcDate || null;
+
+    const tab = snap.tab;
+    const sub = snap.subview || 'list';
+    const tabChanged = activeTab !== tab;
+    const subChanged = tab === 'records' && activeSubview !== sub;
+    if (tabChanged) switchTab(tab);
+    if (tab === 'records' && subChanged) switchSubview(sub);
+    if (!tabChanged && !subChanged) {
+      // 탭·서브뷰는 그대로이고 안쪽 상태(목록 필터·추억 날짜·통계 연도)만 되돌아간 경우에만 다시 그린다
+      if (tab === 'records') {
+        if (activeSubview === 'list' && (prevCat !== selectedThemeCategory || prevKw !== selectedThemeKeyword)) {
+          renderListView();
+        } else if (activeSubview === 'memory' && prevMemDay !== toDateKey(memoryRefDate)) {
+          renderMemoryView();
+        }
+      } else if (tab === 'stats' && prevStatsYear !== selectedStatsYear) {
+        updateStats();
+      }
+    }
+    if (isDesktopMode() && (prevPc !== selectedPcDateKey || tabChanged || subChanged)) {
+      highlightPcSelectedDate();
+      renderPcDetailPane();
+    }
+  }
+
+  function navDesiredIds() {
+    const out = [];
+    for (let i = 0; i < navViewStack.length; i++) out.push(navViewStack[i].id);
+    for (let i = 0; i < navOverlayStack.length; i++) out.push(navOverlayStack[i].id);
+    return out;
+  }
+
+  function navScheduleReconcile() {
+    if (navReconcileQueued) return;
+    navReconcileQueued = true;
+    Promise.resolve().then(() => {
+      navReconcileQueued = false;
+      navReconcile();
+    });
+  }
+
+  function navReconcile() {
+    if (!navReady || navGoPending) return;
+    const desired = navDesiredIds();
+    if (!desired.length) return;
+    if (navHistIds[0] !== desired[0]) navHistIds[0] = desired[0];
+    const lim = Math.min(desired.length, navHistPos + 1);
+    let p = 0;
+    while (p < lim && navHistIds[p] === desired[p]) p++;
+    if (p === navHistPos + 1) {
+      if (p === desired.length) return;
+      navHistIds.length = navHistPos + 1;
+      for (let i = p; i < desired.length; i++) {
+        history.pushState(navStateOf(desired[i]), '');
+        navHistIds.push(desired[i]);
+        navHistPos = i;
+      }
+      return;
+    }
+    if (p === navHistPos && desired.length === navHistPos + 1) {
+      history.replaceState(navStateOf(desired[navHistPos]), '');
+      navHistIds[navHistPos] = desired[navHistPos];
+      return;
+    }
+    const target = Math.max(0, p - 1);
+    if (target >= navHistPos) return;
+    navGoPending = true;
+    history.go(target - navHistPos);
+  }
+
+  function navCloseOverlayEntry(entry) {
+    const el = entry && entry.el;
+    if (!el || !el.isConnected || el.classList.contains('hidden')) return;
+    const closer = NAV_OVERLAY_CLOSERS[el.id];
+    if (typeof closer === 'function') {
+      try { closer(); } catch (_) {}
+    } else {
+      // 알려지지 않은 모달은 앱의 '여백 터치 닫기' 와 같은 클릭을 보낸다.
+      try { el.click(); } catch (_) {}
+      if (!el.classList.contains('hidden')) {
+        setTimeout(() => {
+          try { if (el.isConnected && !el.classList.contains('hidden')) el.classList.add('hidden'); } catch (_) {}
+        }, 350);
+      }
+    }
+  }
+
+  function navCloseOverlaysAbove(keepIndex) {
+    for (let i = navOverlayStack.length - 1; i > keepIndex; i--) navCloseOverlayEntry(navOverlayStack[i]);
+  }
+
+  function navApplyLogicalIndex(ti) {
+    navApplyingPop = true;
+    try {
+      if (ti < navViewStack.length) {
+        navCloseOverlaysAbove(-1);
+        navOverlayStack.length = 0;
+        if (navViewStack.length > ti + 1) navViewStack.length = ti + 1;
+        navApplyViewSnap(navViewStack[ti].snap);
+      } else {
+        const oi = ti - navViewStack.length;
+        navCloseOverlaysAbove(oi);
+        navOverlayStack.length = oi + 1;
+      }
+    } finally {
+      navApplyingPop = false;
+    }
+  }
+
+  function navOnPopState(ev) {
+    if (!navReady) return;
+    const sid = navStateId(ev && ev.state);
+    const idx = sid < 0 ? -1 : navHistIds.indexOf(sid);
+    if (idx < 0) return; // 이 컨트롤러가 만든 항목이 아님(새로고침 전 세션 등) → 화면을 건드리지 않는다
+    if (navGoPending) {
+      navGoPending = false;
+      navHistPos = idx;
+      navHistIds.length = idx + 1;
+      navReconcile();
+      return;
+    }
+    navHistPos = idx;
+    const desired = navDesiredIds();
+    const ti = desired.indexOf(sid);
+    if (ti < 0) return;
+    navApplyLogicalIndex(ti);
+    navReconcile();
+  }
+
+  function navOverlayIndex(el) {
+    for (let i = 0; i < navOverlayStack.length; i++) {
+      if (navOverlayStack[i].el === el) return i;
+    }
+    return -1;
+  }
+
+  function navSyncOverlayState(el) {
+    if (!navReady || !el || el.nodeType !== 1 || !el.classList || !el.classList.contains('modal-backdrop')) return;
+    const idx = navOverlayIndex(el);
+    const open = !el.classList.contains('hidden');
+    if (open && idx < 0) {
+      navOverlayStack.push({ id: ++navSeq, el });
+      navScheduleReconcile();
+    } else if (!open && idx >= 0) {
+      navOverlayStack.splice(idx);
+      navScheduleReconcile();
+    }
+  }
+
+  function navSyncView() {
+    if (!navReady || navApplyingPop) return;
+    const backIntent = navBackIntent;
+    navBackIntent = false;
+    const key = navViewKey();
+    const snap = navViewSnap();
+    const top = navViewStack[navViewStack.length - 1];
+    if (top && top.key === key) {
+      top.snap = snap;
+      return;
+    }
+    if (backIntent) {
+      // 설정 토글·같은 탭 재탭처럼 화면 안에서 되돌아가는 동작 → 같은 화면의 이전 항목을 다시 사용한다
+      for (let i = navViewStack.length - 2; i >= 0; i--) {
+        if (navViewStack[i].key === key) {
+          navViewStack.length = i + 1;
+          navViewStack[i].snap = snap;
+          navScheduleReconcile();
+          return;
+        }
+      }
+    }
+    navViewStack.push({ id: ++navSeq, key, snap });
+    navScheduleReconcile();
+  }
+
+  function initHaruSayuBackNavigation() {
+    if (navReady) return;
+    navSeq = 0;
+    navViewStack = [{ id: 0, key: navViewKey(), snap: navViewSnap() }];
+    navOverlayStack = [];
+    navHistIds = [0];
+    navHistPos = 0;
+    navGoPending = false;
+    navApplyingPop = false;
+    navReconcileQueued = false;
+    navReady = true;
+    try { history.replaceState(navStateOf(0), ''); } catch (_) {}
+    document.querySelectorAll('.modal-backdrop').forEach((el) => {
+      if (el.classList.contains('hidden')) return;
+      navOverlayStack.push({ id: ++navSeq, el });
+    });
+    try {
+      const mo = new MutationObserver((records) => {
+        for (let i = 0; i < records.length; i++) {
+          const rec = records[i];
+          if (rec.type !== 'attributes') continue;
+          navSyncOverlayState(rec.target);
+        }
+      });
+      mo.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+    } catch (_) {}
+    window.addEventListener('popstate', navOnPopState);
+    if (navOverlayStack.length) navScheduleReconcile();
+  }
+  /* [harusayu-nav-back] 끝 */
+
   // ---------------- 초기화 ----------------
   function init() {
     applySettingsToDOM();
@@ -3051,6 +3361,7 @@
     syncRemindersToNative();
     syncPcSidebarActive();
     if (isDesktopMode()) renderPcDetailPane();
+    initHaruSayuBackNavigation();
     initFirebase();
 
     if ('serviceWorker' in navigator) {
