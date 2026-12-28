@@ -1236,12 +1236,13 @@ html, body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.5);
+  /* [harusayu-customq-ime] backdrop-filter는 Android WebView(Chromium)에서
+     오버레이 내부 <input>의 키보드/IME 입력을 막거나 깨뜨리는 사례가 있어 제거한다. */
+  background: rgba(15, 23, 42, 0.56);
   z-index: 100;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  backdrop-filter: blur(2px);
 }
 
 .modal-backdrop.hidden {

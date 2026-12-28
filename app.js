@@ -1838,9 +1838,30 @@
     document.getElementById('btnShuffleQuestion').addEventListener('click', shuffleTodayQuestion);
 
     document.getElementById('btnCustomQuestion').addEventListener('click', () => {
-      document.getElementById('customQInput').value = todayQuestion.text;
-      document.getElementById('customQModal').classList.remove('hidden');
-      setTimeout(() => document.getElementById('customQInput').focus(), 50);
+      const modal = document.getElementById('customQModal');
+      const input = document.getElementById('customQInput');
+      // 모달이 열려 있는 동안에는 글쓰기 집중 모드(body.kb-open)로 전환하지 않는다.
+      // (키보드가 올라올 때 배경 헤더·탭·질문 영역이 display:none으로 숨겨지며
+      //  리플로우가 일어나 입력 포커스가 끊기는 Android WebView 문제 방지)
+      document.body.classList.remove('kb-open');
+      // 모달을 열 때마다 입력이 막혀 있지 않은지 명시적으로 보장한다.
+      input.disabled = false;
+      input.readOnly = false;
+      input.value = todayQuestion.text;
+      modal.classList.remove('hidden');
+      // [harusayu-customq-ime] Android WebView는 사용자 클릭 제스처 안에서 동기적으로
+      // focus()를 호출해야 소프트 키보드를 올린다. setTimeout으로 미루면 제스처가 만료되어
+      // 키보드가 뜨지 않으므로 반드시 같은 호출 스택에서 포커스하고 커서를 끝으로 옮긴다.
+      input.focus();
+      const len = input.value.length;
+      try { input.setSelectionRange(len, len); } catch (_) {}
+    });
+
+    document.getElementById('customQInput').addEventListener('keydown', (e) => {
+      // 한글 조합 중에는 Enter를 적용으로 처리하지 않는다(조합 확정 키).
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      document.getElementById('btnConfirmCustomQ').click();
     });
 
     document.getElementById('btnCancelCustomQ').addEventListener('click', () => {
@@ -2757,9 +2778,18 @@
     let baseHeight = window.innerHeight;
     let blurTimer = null;
 
+    // [harusayu-customq-ime] 모달(질문 직접 쓰기 등)이 열려 있는 동안에는 kb-open 집중 모드를 켜지 않는다.
+    // 모달 안에서 키보드가 올라오면 visualViewport 높이가 줄어 heightShrank가 되는데, 그때 배경의
+    // 헤더·하단 탭·질문 메타가 display:none으로 숨겨지며 레이아웃이 크게 흔들려 입력이 깨진다.
+    const hasOpenModal = () => !!document.querySelector('.modal-backdrop:not(.hidden)');
+
     const updateKbState = () => {
       const currH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
       if (currH > baseHeight) baseHeight = currH;
+      if (hasOpenModal()) {
+        document.body.classList.remove('kb-open');
+        return;
+      }
       const heightShrank = baseHeight - currH > 120;
       const todayFocused = document.activeElement === todayInput && !todayInput?.readOnly;
       document.body.classList.toggle('kb-open', todayFocused || heightShrank);
@@ -2768,6 +2798,7 @@
     if (todayInput) {
       todayInput.addEventListener('focus', () => {
         if (todayInput.readOnly) return;
+        if (hasOpenModal()) return;
         clearTimeout(blurTimer);
         document.body.classList.add('kb-open');
       });
