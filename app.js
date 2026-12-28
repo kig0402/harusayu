@@ -3348,6 +3348,98 @@
   }
   /* [harusayu-nav-back] 끝 */
 
+  // ---------------- 외부 앱 인용 초안 가져오기 (URL ?draft=&source=) ----------------
+  /* [harusayu-draft-import] 시작
+     독서로그 등 외부 앱이 https://kig0402.github.io/harusayu/?draft=<인코딩된 문장>&source=<앱 이름> 으로 열면
+     그 문장을 '오늘의 한 줄' 임시 초안에만 이어 넣는다. entries 저장·Firebase 동기화는 하지 않으며
+     사용자가 직접 '저장하기'를 눌러야 확정된다. 오늘 이미 쓴 글이나 초안이 있으면 덮어쓰지 않고
+     빈 줄(\n\n) 뒤에 이어 붙인다(이미 같은 문장이 들어 있으면 중복 추가를 생략). */
+  const DRAFT_URL_MAX_LEN = 2000;
+  const DRAFT_URL_SOURCE_MAX_LEN = 40;
+
+  function capDraftUrlText(text, maxLen) {
+    if (text.length <= maxLen) return text;
+    let cut = text.slice(0, maxLen);
+    // 서로게이트 쌍(이모지 등) 중간에서 잘리지 않도록 마지막 하이 서로게이트를 덜어낸다
+    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+    return cut;
+  }
+
+  function stripDraftQueryFromUrl() {
+    try {
+      // 쿼리만 제거하고 경로·해시·히스토리 state(뒤로가기 컨트롤러 navStateOf)는 그대로 둔다
+      const cleanUrl = window.location.pathname + (window.location.hash || '');
+      window.history.replaceState(window.history.state, '', cleanUrl);
+    } catch (_) {}
+  }
+
+  function applyDraftImportFromUrl() {
+    let params;
+    try {
+      params = new URLSearchParams(window.location.search || '');
+    } catch (_) {
+      return false;
+    }
+    const rawDraft = params.get('draft');
+    if (rawDraft === null) return false;
+
+    const source = capDraftUrlText(
+      String(params.get('source') || '').replace(/\s+/g, ' ').trim(),
+      DRAFT_URL_SOURCE_MAX_LEN
+    ).trim();
+
+    let incoming = String(rawDraft).replace(/\r\n?/g, '\n').trim();
+    if (!incoming) return false;
+    incoming = capDraftUrlText(incoming, DRAFT_URL_MAX_LEN).trim();
+    if (!incoming) return false;
+
+    const todayKey = toDateKey(new Date());
+    const existing = entries[todayKey];
+    const existingAnswer = (existing && existing.answer) || '';
+    const draft = loadTodayDraft();
+    const draftForToday = draft && draft.date === todayKey ? draft : null;
+    const draftIsCurrent = Boolean(
+      draftForToday &&
+      (draftForToday.text || '').trim() &&
+      (!existing || (draftForToday.updatedAt || 0) > (existing.updatedAt || 0))
+    );
+    const baseText = draftIsCurrent ? draftForToday.text : existingAnswer;
+
+    // 오늘 탭 편집 화면으로 전환 (switchTab은 todayEditMode를 꺼 버리므로 직접 전환)
+    if (activeTab !== 'today') {
+      activeTab = 'today';
+      document.querySelectorAll('.tab-panel').forEach((el) => el.classList.remove('active'));
+      document.getElementById('tabToday')?.classList.add('active');
+      if (isDesktopMode()) selectedPcDateKey = null;
+      syncBottomNavActive();
+      syncPcSidebarActive();
+    }
+
+    const alreadyIncluded = baseText.includes(incoming);
+    if (!alreadyIncluded) {
+      // 기존 글·초안은 그대로 두고 빈 줄 하나를 사이에 넣어 뒤에 이어 붙인다
+      const head = baseText.replace(/\n+$/, '');
+      const merged = head ? `${head}\n\n${incoming}` : incoming;
+      saveTodayDraft(merged); // 임시 초안(localStorage)에만 기록 — entries 저장·Firebase 동기화 없음
+    }
+
+    todayEditMode = true;
+    renderTodayTab(); // textarea#todayAnswerInput에 합친 내용을 바로 표시
+    stripDraftQueryFromUrl(); // 새로고침·뒤로가기로 같은 문장이 다시 유입되지 않게 쿼리만 제거
+
+    if (alreadyIncluded) {
+      showToast(source ? `${source}에서 가져온 문장이 이미 초안에 있어요` : '이미 초안에 있는 문장이에요');
+    } else {
+      showToast(
+        source
+          ? `${source}에서 문장을 가져왔어요 · 저장을 눌러 확정해 주세요`
+          : '문장을 초안에 가져왔어요 · 저장을 눌러 확정해 주세요'
+      );
+    }
+    return true;
+  }
+  /* [harusayu-draft-import] 끝 */
+
   // ---------------- 초기화 ----------------
   function init() {
     applySettingsToDOM();
@@ -3362,6 +3454,7 @@
     syncPcSidebarActive();
     if (isDesktopMode()) renderPcDetailPane();
     initHaruSayuBackNavigation();
+    applyDraftImportFromUrl();
     initFirebase();
 
     if ('serviceWorker' in navigator) {
