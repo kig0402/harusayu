@@ -2435,6 +2435,31 @@
     return parts.map((p) => p.text || '').join('\n');
   }
 
+  const ADVICE_BREAKDOWN_ITEMS = [
+    { key: 'sincerity', label: '진솔함' },
+    { key: 'depth', label: '사유의 깊이' },
+    { key: 'expression', label: '표현력' },
+    { key: 'relevance', label: '질문 연결성' }
+  ];
+
+  // 4개 항목 점수(각 0~25)를 검증·정수 보정한다. 하나라도 유효한 숫자가 아니면 null.
+  function normalizeAdviceBreakdown(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    for (const { key } of ADVICE_BREAKDOWN_ITEMS) {
+      const v = raw[key];
+      if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return null;
+      out[key] = Math.min(25, Math.max(0, Math.round(n)));
+    }
+    return out;
+  }
+
+  function sumAdviceBreakdown(breakdown) {
+    return ADVICE_BREAKDOWN_ITEMS.reduce((sum, { key }) => sum + breakdown[key], 0);
+  }
+
   function parseAdviceJson(rawText) {
     const cleaned = String(rawText || '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
     const start = cleaned.indexOf('{');
@@ -2443,15 +2468,21 @@
       try {
         const obj = JSON.parse(cleaned.slice(start, end + 1));
         if (obj && (obj.good || obj.improve || obj.rewrite)) {
+          const breakdown = normalizeAdviceBreakdown(obj.breakdown);
           const rawScore = Number(obj.score);
-          const score = Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : null;
-          return {
+          // 4개 항목이 모두 유효하면 LLM 산술 오류를 막기 위해 코드에서 직접 합산한다.
+          const score = breakdown
+            ? sumAdviceBreakdown(breakdown)
+            : (Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : null);
+          const result = {
             isAi: true,
             score,
             good: String(obj.good || ''),
             improve: String(obj.improve || ''),
             rewrite: String(obj.rewrite || '')
           };
+          if (breakdown) result.breakdown = breakdown;
+          return result;
         }
       } catch {}
     }
@@ -2466,20 +2497,45 @@
     const prompt = [
       '당신은 따뜻하고 통찰력 있는 한국어 에세이 편집자입니다.',
       '사용자가 하루에 하나씩 가벼운 철학적 질문에 답하며 글쓰기 연습을 하고 있습니다.',
-      '아래 질문과 사용자의 글을 꼼꼼히 읽고, 반드시 이 글의 실제 내용과 문장을 근거로 한국어 조언과 100점 만점 점수를 작성하세요.',
+      '아래 질문과 사용자의 글을 꼼꼼히 읽고, 반드시 이 글의 실제 내용과 문장을 근거로 한국어 조언과 4개 항목별 점수를 작성하세요.',
       '일반론이나 다른 글에도 해당될 법한 말은 피하고, 사용자의 표현을 직접 인용해 짚어 주세요.',
       '',
       `[오늘의 질문] ${question}`,
       `[사용자의 글] ${answer}`,
       '',
-      '반드시 아래 4개 키를 가진 JSON 객체 하나만 출력하세요 (코드블록 없이):',
+      '## 채점 항목 (항목마다 25점 만점, 4개 항목 합계 100점)',
+      '- sincerity (진솔함, 0~25): 자기 경험·감정의 구체성과 솔직함',
+      '- depth (사유의 깊이, 0~25): 표면적 감상을 넘어선 관점·성찰·질문 확장',
+      '- expression (표현력, 0~25): 문장 리듬, 어휘 선택, 구체적 묘사, 간결함',
+      '- relevance (질문 연결성, 0~25): 오늘의 질문 핵심을 정확히 건드렸는지',
+      '',
+      '## 항목별 점수대 기준 (네 항목 모두 같은 기준을 적용)',
+      '- 0~10: 메모·단답 수준이거나 미완성',
+      '- 11~15: 평범하거나 추상적·일반론적인 감상',
+      '- 16~19: 괜찮지만 구체성·깊이 중 한 가지가 부족함',
+      '- 20~22: 뚜렷한 강점이 있음',
+      '- 23~25: 매우 인상적이고 문학적임',
+      '',
+      '## 채점 원칙',
+      '- 각 항목은 다른 항목과 독립적으로, 위 점수대 기준에 맞춰 0~25 사이의 정수로 매기세요.',
+      '- 글 길이만으로 점수를 높이지 말고, 실제 내용과 문장의 질로만 판단하세요.',
+      '- 짧은 단답이나 추상적인 감상에 습관적으로 20~22점을 주지 마세요.',
+      '- 보통 수준의 글은 항목당 14~19점(합계 56~76점)이 자연스럽고, 정말 뛰어난 글에만 20점 이상을 주세요.',
+      '- score는 반드시 sincerity + depth + expression + relevance 의 합으로 계산하세요.',
+      '',
+      '반드시 아래 JSON 객체 하나만 출력하세요 (코드블록 없이, 점수 자리표시자를 실제 정수로 바꿔 채울 것):',
       '{',
-      '  "score": 85,',
+      '  "breakdown": {',
+      '    "sincerity": <0~25 정수>,',
+      '    "depth": <0~25 정수>,',
+      '    "expression": <0~25 정수>,',
+      '    "relevance": <0~25 정수>',
+      '  },',
+      '  "score": <위 네 항목 점수의 합, 0~100 정수>,',
       '  "good": "이 글에서 좋았던 점 — 실제 문장/표현을 인용하며 2~3문장",',
       '  "improve": "보완하거나 더 펼쳐보면 좋을 부분 — 구체적으로 2~3문장",',
       '  "rewrite": "원문 문장 1~2개를 골라 \\"원문\\" → \\"수정 제안\\" 형식으로 보여주고 이유를 한 문장"',
-      '}',
-      '(score는 0~100 사이 정수이며, 진솔함·사유의 깊이·표현력·질문과의 연결성을 종합해 변별력 있게 65~98점 사이로 채점하세요.)'
+      '}'
     ].join('\n');
 
     const { data, model } = await runWithModelFallback(
@@ -2495,25 +2551,50 @@
     return parsed;
   }
 
-  function renderAdviceResult(result, isFromSaved = false) {
-    const body = document.getElementById('adviceModalBody');
-    const bannerHtml = isFromSaved && result.savedAt
-      ? `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)}) · 새로 받으려면 아래 <b>다시 조언 받기</b>를 누르세요.</div>`
+  function buildAdviceScoreCardHtml(result) {
+    if (typeof result.score !== 'number' || Number.isNaN(result.score)) return '';
+    const breakdown = normalizeAdviceBreakdown(result.breakdown);
+    const breakdownHtml = breakdown
+      ? `
+        <div class="advice-breakdown" aria-label="항목별 점수">
+          ${ADVICE_BREAKDOWN_ITEMS.map(({ key, label }) => {
+            const value = breakdown[key];
+            const pct = Math.round((value / 25) * 100);
+            return `
+            <div class="advice-breakdown-item">
+              <div class="advice-breakdown-head">
+                <span class="advice-breakdown-label">${label}</span>
+                <span class="advice-breakdown-score">${value}<small>/25</small></span>
+              </div>
+              <div class="advice-breakdown-bar">
+                <div class="advice-breakdown-bar-fill" style="width: ${pct}%;"></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      `
       : '';
-    const scoreHtml =
-      typeof result.score === 'number' && !Number.isNaN(result.score)
-        ? `
+    const totalPct = Math.min(100, Math.max(0, result.score));
+    return `
           <div class="advice-score-card">
             <div class="advice-score-top">
               <span class="advice-score-label">✨ AI 에세이 평가 점수</span>
               <span class="advice-score-num">${result.score}<small>/ 100점</small></span>
             </div>
             <div class="advice-score-bar">
-              <div class="advice-score-bar-fill" style="width: ${result.score}%;"></div>
+              <div class="advice-score-bar-fill" style="width: ${totalPct}%;"></div>
             </div>
+            ${breakdownHtml}
           </div>
-        `
-        : '';
+        `;
+  }
+
+  function renderAdviceResult(result, isFromSaved = false) {
+    const body = document.getElementById('adviceModalBody');
+    const bannerHtml = isFromSaved && result.savedAt
+      ? `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)}) · 새로 받으려면 아래 <b>다시 조언 받기</b>를 누르세요.</div>`
+      : '';
+    const scoreHtml = buildAdviceScoreCardHtml(result);
     const section = (title, text) =>
       text && String(text).trim()
         ? `<section class="advice-section"><h4 class="advice-section-title">${title}</h4><p class="advice-section-text">${escapeHtml(text)}</p></section>`
@@ -2843,20 +2924,7 @@
     const bannerHtml = isFromSaved && result.savedAt
       ? `<div class="advice-banner">저장된 AI 조언 (${formatTimeKo(result.savedAt)})</div>`
       : '';
-    const scoreHtml =
-      typeof result.score === 'number' && !Number.isNaN(result.score)
-        ? `
-          <div class="advice-score-card">
-            <div class="advice-score-top">
-              <span class="advice-score-label">✨ AI 에세이 평가 점수</span>
-              <span class="advice-score-num">${result.score}<small>/ 100점</small></span>
-            </div>
-            <div class="advice-score-bar">
-              <div class="advice-score-bar-fill" style="width: ${result.score}%;"></div>
-            </div>
-          </div>
-        `
-        : '';
+    const scoreHtml = buildAdviceScoreCardHtml(result);
     const section = (title, text) =>
       text && String(text).trim()
         ? `<section class="advice-section"><h4 class="advice-section-title">${title}</h4><p class="advice-section-text">${escapeHtml(text)}</p></section>`
