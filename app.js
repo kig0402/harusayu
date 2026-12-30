@@ -48,6 +48,61 @@
       .replace(/"/g, '&quot;');
   }
 
+  // ---------------- 주제(category) 표기: '직접씀' → '자유소재' ----------------
+  // [harusayu-free-topic] v1.8.5
+  // '자유소재' = 앱 기본 질문이 아니라 '질문 직접 쓰기'로 내가 직접 쓴 질문으로 쓴 글의 주제.
+  // 기존 저장 데이터(Firestore/localStorage)에는 category: '직접씀'이 남아 있으므로
+  // 판정·표시는 두 값을 모두 자유소재로 취급하고, 새로 저장하는 값만 '자유소재'로 통일한다.
+  const FREE_TOPIC_CATEGORY = '자유소재';
+  const LEGACY_CUSTOM_CATEGORY = '직접씀';
+  function isFreeTopicCategory(cat) {
+    const v = String(cat || '').trim();
+    return v === FREE_TOPIC_CATEGORY || v === LEGACY_CUSTOM_CATEGORY;
+  }
+  function displayCategory(cat) {
+    const v = String(cat || '').trim();
+    if (!v) return '사유';
+    return isFreeTopicCategory(v) ? FREE_TOPIC_CATEGORY : v;
+  }
+
+  // ---------------- 모달을 막 표시한 입력창에 안전하게 포커스 주기 ----------------
+  // [harusayu-focus-after-reveal] v1.8.5
+  // Android WebView(Chromium)에서는 display:none / visibility:hidden 상태였다가 막 보이게 된
+  // 입력창에 같은 태스크(클릭 핸들러 안)에서 focus()를 부르면, 포커스 이벤트는 지나가지만
+  // 레이아웃·페인트가 아직이라 WebView가 IME를 붙이지 못하는 경우가 있다. 그 결과 키보드가
+  // 올라오지 않고 글자를 쳐도 입력되지 않으며(이미 FocusedElement가 되어 버려 재차 focus()도
+  // no-op), 손으로 한 번 더 눌러야만 살아난다. 그래서 표시 후 두 프레임(레이아웃·페인트 완료) 뒤에
+  // 포커스하고, rAF가 멈춘 환경을 위해 짧은 지연 재시도를 한 번 둔다.
+  function focusInputAfterReveal(input, { caretAtEnd = false } = {}) {
+    if (!input) return;
+    const timers = [];
+    const tryFocus = () => {
+      const modal = input.closest ? input.closest('.modal-backdrop') : null;
+      if (modal && modal.classList.contains('hidden')) return false;
+      if (input.disabled || input.readOnly) return false;
+      if (document.activeElement !== input) {
+        try { input.focus(); } catch (_) {}
+      }
+      const focused = document.activeElement === input;
+      if (focused && caretAtEnd) {
+        const len = String(input.value || '').length;
+        try { input.setSelectionRange(len, len); } catch (_) {}
+      }
+      return focused;
+    };
+    const prev = input.__haruFocusTimers || [];
+    prev.forEach((id) => { cancelAnimationFrame(id); clearTimeout(id); });
+    const raf1 = requestAnimationFrame(() => {
+      const raf2 = requestAnimationFrame(() => { tryFocus(); });
+      timers.push(raf2);
+    });
+    const fallback = setTimeout(() => {
+      if (document.activeElement !== input) tryFocus();
+    }, 180);
+    timers.push(raf1, fallback);
+    input.__haruFocusTimers = timers;
+  }
+
   let toastTimer = null;
   function showToast(msg) {
     const el = document.getElementById('toast');
@@ -139,7 +194,7 @@
     if (entries[todayKey] && entries[todayKey].questionText) {
       return {
         id: entries[todayKey].questionId || 'custom',
-        category: entries[todayKey].category || '사유',
+        category: displayCategory(entries[todayKey].category),
         text: entries[todayKey].questionText
       };
     }
@@ -148,7 +203,7 @@
     if (saved && saved.date === todayKey && saved.text) {
       return {
         id: saved.id || 'q',
-        category: saved.category || '사유',
+        category: displayCategory(saved.category),
         text: saved.text
       };
     }
@@ -256,19 +311,19 @@
     if (hasDraftForToday && draft.questionText) {
       todayQuestion = {
         id: draft.questionId || 'custom',
-        category: draft.category || '사유',
+        category: displayCategory(draft.category),
         text: draft.questionText
       };
       todayEditMode = true;
     } else if (existing && existing.questionText) {
       todayQuestion = {
         id: existing.questionId || 'custom',
-        category: existing.category || '사유',
+        category: displayCategory(existing.category),
         text: existing.questionText
       };
     }
 
-    document.getElementById('questionCategoryBadge').textContent = todayQuestion.category || '사유';
+    document.getElementById('questionCategoryBadge').textContent = displayCategory(todayQuestion.category);
     document.getElementById('todayQuestionText').textContent = todayQuestion.text;
 
     // 이미 쓴 글이 있으면 질문 변경 버튼(다른 질문 받기 / 직접 쓰기) 숨김
@@ -484,7 +539,8 @@
 
     const catCounts = new Map();
     allList.forEach((item) => {
-      const cat = item.category || '사유';
+      // 기존 '직접씀' 데이터와 새 '자유소재' 데이터를 같은 칩으로 합산한다.
+      const cat = displayCategory(item.category);
       catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
     });
 
@@ -526,7 +582,7 @@
     });
   }
 
-  // [harusayu-list-score-pill] 목록 카드 우측 배지(직접씀 태그 + AI 평가 점수)
+  // [harusayu-list-score-pill] 목록 카드 우측 배지(자유소재 태그 + AI 평가 점수)
   function getEntryAdviceScoreValue(advice) {
     const raw = advice?.score;
     if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
@@ -537,9 +593,10 @@
 
   function buildEntryCardBadgesHtml(item) {
     const score = getEntryAdviceScoreValue(item?.advice);
-    const isCustom = String(item?.category || '').trim() === '직접씀';
+    // [harusayu-free-topic] 구 데이터 '직접씀'도 자유소재로 판정·표시한다.
+    const isCustom = isFreeTopicCategory(item?.category);
     if (score === null && !isCustom) return '';
-    return `<div class="entry-card-badges">${isCustom ? '<span class="entry-card-tag">직접씀</span>' : ''}${score !== null ? `<span class="top5-score-pill entry-score-pill">${score}점</span>` : ''}</div>`;
+    return `<div class="entry-card-badges">${isCustom ? `<span class="entry-card-tag">${FREE_TOPIC_CATEGORY}</span>` : ''}${score !== null ? `<span class="top5-score-pill entry-score-pill">${score}점</span>` : ''}</div>`;
   }
 
   function renderListView() {
@@ -561,13 +618,15 @@
 
     let list = allList;
     if (selectedThemeCategory !== '전체') {
-      list = list.filter((item) => (item.category || '사유') === selectedThemeCategory);
+      // '자유소재' 칩은 기존 '직접씀' 저장 글도 함께 보여 준다.
+      const wantCat = displayCategory(selectedThemeCategory);
+      list = list.filter((item) => displayCategory(item.category) === wantCat);
     }
     if (selectedThemeKeyword) {
       const kwObj = THEME_KEYWORDS.find((k) => k.id === selectedThemeKeyword);
       const terms = kwObj ? kwObj.terms : [selectedThemeKeyword];
       list = list.filter((item) => {
-        const hay = `${item.questionText || ''} ${item.answer || ''} ${item.category || ''}`;
+        const hay = `${item.questionText || ''} ${item.answer || ''} ${item.category || ''} ${displayCategory(item.category)}`;
         return terms.some((t) => hay.includes(t));
       });
     }
@@ -603,7 +662,7 @@
         const timeStr = formatTimeKo(item.updatedAt || item.createdAt);
         const charLen = (item.answer || '').trim().length;
         const badgesHtml = buildEntryCardBadgesHtml(item);
-        const categoryLabel = (item.category || '사유') === '직접씀' ? '' : ` · ${escapeHtml(item.category || '사유')}`;
+        const categoryLabel = isFreeTopicCategory(item.category) ? '' : ` · ${escapeHtml(item.category || '사유')}`;
         html += `
           <article class="entry-card" data-date="${escapeHtml(item.date)}">
             <div class="entry-date-badge">
@@ -1019,7 +1078,7 @@
 
     if (hasEntry && entry.questionText) {
       qBox?.classList.remove('hidden');
-      document.getElementById('entryModalCategory').textContent = entry.category || '사유';
+      document.getElementById('entryModalCategory').textContent = displayCategory(entry.category);
       qInput.value = entry.questionText;
     } else {
       qBox?.classList.add('hidden');
@@ -1038,8 +1097,8 @@
     requestAnimationFrame(autoResizeQuestionTextarea);
 
     if (!hasEntry) {
-      aInput.focus();
-      setTimeout(() => aInput.focus(), 60);
+      // [harusayu-focus-after-reveal] 막 보인 모달 입력창은 다음 프레임(레이아웃·페인트 뒤)에 포커스한다.
+      focusInputAfterReveal(aInput, { caretAtEnd: true });
     }
   }
 
@@ -1051,6 +1110,40 @@
   function closeEntryModal() {
     document.getElementById('entryModal').classList.add('hidden');
     modalEditingDateKey = null;
+  }
+
+  // ---------------- 모달: 질문 직접 쓰기 (오늘 탭) ----------------
+  // [harusayu-focus-after-reveal] 모달을 열 때는 열기 → 다음 프레임에 포커스 순으로 진행한다.
+  function openCustomQModal() {
+    const modal = document.getElementById('customQModal');
+    const input = document.getElementById('customQInput');
+    if (!modal || !input) return;
+    // 모달이 열려 있는 동안에는 글쓰기 집중 모드(body.kb-open)로 전환하지 않는다.
+    // (키보드가 올라올 때 배경 헤더·탭·질문 영역이 display:none으로 숨겨지며
+    //  리플로우가 일어나 입력 포커스가 끊기는 Android WebView 문제 방지)
+    document.body.classList.remove('kb-open');
+    // 모달을 열 때마다 입력이 막혀 있지 않은지 명시적으로 보장한다.
+    input.disabled = false;
+    input.readOnly = false;
+    input.value = todayQuestion.text;
+    modal.classList.remove('hidden');
+    // v1.8.2의 '클릭 핸들러 안 동기 focus'는 모달이 display:none → flex로 바뀐 같은 태스크라
+    // Android WebView에서 포커스/IME가 붙지 않는 사례가 있었다(키보드 안 올라옴·글자 안 침).
+    // v1.8.5부터는 모달이 화면에 나타난 다음 두 프레임 뒤에 포커스하고 커서를 끝으로 옮긴다.
+    focusInputAfterReveal(input, { caretAtEnd: true });
+  }
+
+  function blurCustomQInput() {
+    const input = document.getElementById('customQInput');
+    if (input && document.activeElement === input) {
+      try { input.blur(); } catch (_) {}
+    }
+  }
+
+  function closeCustomQModal() {
+    const modal = document.getElementById('customQModal');
+    if (modal) modal.classList.add('hidden');
+    blurCustomQInput();
   }
 
   function saveEntryModal() {
@@ -1146,7 +1239,8 @@
     input.value = '';
     document.getElementById('btnSearchClear').classList.add('hidden');
     renderSearchResults('');
-    setTimeout(() => input.focus(), 60);
+    // [harusayu-focus-after-reveal] 막 보인 모달 입력창은 다음 프레임에 포커스한다.
+    focusInputAfterReveal(input);
   }
 
   function renderSearchResults(query) {
@@ -1160,7 +1254,8 @@
             (e.questionText || '').toLowerCase().includes(q) ||
             (e.answer || '').toLowerCase().includes(q) ||
             (e.date || '').includes(q) ||
-            (e.category || '').toLowerCase().includes(q)
+            (e.category || '').toLowerCase().includes(q) ||
+            displayCategory(e.category).toLowerCase().includes(q)
         )
       : all.slice(0, 20);
 
@@ -1861,25 +1956,7 @@
     // 오늘 탭: 질문 교체 & 직접 쓰기
     document.getElementById('btnShuffleQuestion').addEventListener('click', shuffleTodayQuestion);
 
-    document.getElementById('btnCustomQuestion').addEventListener('click', () => {
-      const modal = document.getElementById('customQModal');
-      const input = document.getElementById('customQInput');
-      // 모달이 열려 있는 동안에는 글쓰기 집중 모드(body.kb-open)로 전환하지 않는다.
-      // (키보드가 올라올 때 배경 헤더·탭·질문 영역이 display:none으로 숨겨지며
-      //  리플로우가 일어나 입력 포커스가 끊기는 Android WebView 문제 방지)
-      document.body.classList.remove('kb-open');
-      // 모달을 열 때마다 입력이 막혀 있지 않은지 명시적으로 보장한다.
-      input.disabled = false;
-      input.readOnly = false;
-      input.value = todayQuestion.text;
-      modal.classList.remove('hidden');
-      // [harusayu-customq-ime] Android WebView는 사용자 클릭 제스처 안에서 동기적으로
-      // focus()를 호출해야 소프트 키보드를 올린다. setTimeout으로 미루면 제스처가 만료되어
-      // 키보드가 뜨지 않으므로 반드시 같은 호출 스택에서 포커스하고 커서를 끝으로 옮긴다.
-      input.focus();
-      const len = input.value.length;
-      try { input.setSelectionRange(len, len); } catch (_) {}
-    });
+    document.getElementById('btnCustomQuestion').addEventListener('click', openCustomQModal);
 
     document.getElementById('customQInput').addEventListener('keydown', (e) => {
       // 한글 조합 중에는 Enter를 적용으로 처리하지 않는다(조합 확정 키).
@@ -1888,25 +1965,36 @@
       document.getElementById('btnConfirmCustomQ').click();
     });
 
-    document.getElementById('btnCancelCustomQ').addEventListener('click', () => {
-      document.getElementById('customQModal').classList.add('hidden');
+    // 직접 쓰기 모달: 다이얼로그 여백을 누르면 입력창으로 포커스(물리 탭 경로 보강).
+    // 입력창 자체를 누른 경우는 브라우저 기본 포커스·커서 위치를 건드리지 않는다.
+    document.getElementById('customQModal').addEventListener('click', (e) => {
+      const input = document.getElementById('customQInput');
+      const dialog = document.querySelector('#customQModal .modal-dialog');
+      if (!input || e.target === input || e.target === document.getElementById('customQModal')) return;
+      if (e.target === dialog || dialog?.contains(e.target)) {
+        if (document.activeElement !== input && !e.target.closest('button')) {
+          try { input.focus(); } catch (_) {}
+        }
+      }
     });
+
+    document.getElementById('btnCancelCustomQ').addEventListener('click', closeCustomQModal);
 
     document.getElementById('btnConfirmCustomQ').addEventListener('click', () => {
       const val = document.getElementById('customQInput').value.trim();
       if (!val) return;
       const todayKey = toDateKey(new Date());
-      todayQuestion = { id: 'custom', category: '직접씀', text: val };
+      todayQuestion = { id: 'custom', category: FREE_TOPIC_CATEGORY, text: val };
       saveTodayQuestionState(todayKey, todayQuestion);
       if (entries[todayKey]) {
         entries[todayKey].questionId = 'custom';
         entries[todayKey].questionText = val;
-        entries[todayKey].category = '직접씀';
+        entries[todayKey].category = FREE_TOPIC_CATEGORY;
         entries[todayKey].updatedAt = Date.now();
         saveEntriesLocal();
         scheduleFirebaseSync([todayKey]);
       }
-      document.getElementById('customQModal').classList.add('hidden');
+      closeCustomQModal();
       renderTodayTab();
       showToast('질문을 변경했어요.');
     });
@@ -1980,11 +2068,8 @@
     document.getElementById('btnEditEntryModal').addEventListener('click', () => {
       setEntryModalEditMode(true);
       const aInput = document.getElementById('entryModalAnswerInput');
-      if (aInput) {
-        aInput.focus();
-        const len = aInput.value.length;
-        aInput.setSelectionRange(len, len);
-      }
+      // 수정 모드로 바뀌면 시트 레이아웃(전체화면)이 바뀌므로 다음 프레임에 포커스한다.
+      if (aInput) focusInputAfterReveal(aInput, { caretAtEnd: true });
     });
     document.getElementById('btnSaveEntryModal').addEventListener('click', saveEntryModal);
     document.getElementById('btnDeleteEntry').addEventListener('click', deleteEntryModal);
@@ -2231,7 +2316,10 @@
     // 모달 배경 클릭 닫기
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) backdrop.classList.add('hidden');
+        if (e.target === backdrop) {
+          backdrop.classList.add('hidden');
+          if (backdrop.id === 'customQModal') blurCustomQInput();
+        }
       });
     });
   }
@@ -3165,7 +3253,7 @@
         <div class="pc-detail-scroll">
           ${entry.questionText ? `
             <div class="pc-detail-question-box">
-              <span class="category-badge">${escapeHtml(entry.category || '사유')}</span>
+              <span class="category-badge">${escapeHtml(displayCategory(entry.category))}</span>
               <p class="pc-detail-question-text">${escapeHtml(entry.questionText)}</p>
             </div>
           ` : ''}
@@ -3385,7 +3473,7 @@
   const NAV_OVERLAY_CLOSERS = {
     searchModal: () => document.getElementById('searchModal')?.classList.add('hidden'),
     entryModal: closeEntryModal,
-    customQModal: () => document.getElementById('customQModal')?.classList.add('hidden'),
+    customQModal: closeCustomQModal,
     fbAccountModal: () => document.getElementById('fbAccountModal')?.classList.add('hidden'),
     monthPickerModal: () => document.getElementById('monthPickerModal')?.classList.add('hidden'),
     reminderModal: () => document.getElementById('reminderModal')?.classList.add('hidden'),

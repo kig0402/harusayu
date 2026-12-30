@@ -628,7 +628,7 @@ html, body {
   color: var(--text-muted);
 }
 
-/* [harusayu-list-score-pill] 목록 카드 우측 점수 배지 + 직접씀 태그 */
+/* [harusayu-list-score-pill] 목록 카드 우측 점수 배지 + 자유소재 태그 */
 .entry-card-head {
   display: flex;
   align-items: flex-start;
@@ -1294,6 +1294,18 @@ html, body {
 
 .modal-backdrop.hidden {
   display: none;
+}
+
+/* [harusayu-focus-after-reveal] v1.8.5 — 질문 직접 쓰기 모달만은 display:none으로 숨기지 않는다.
+   display:none 상태였다가 같은 태스크에서 다시 보여 주고 focus()하면 Android WebView(Chromium)가
+   포커스·IME를 붙이지 못해 키보드가 안 올라오고 글자가 안 쳐지는 문제가 있었다.
+   입력창을 항상 레이아웃에 두고 visibility/opacity/pointer-events로만 숨긴다.
+   (열림/닫힘 판정은 기존처럼 .hidden 클래스로 하므로 내비게이션·뒤로닫기 로직은 그대로 동작한다.) */
+#customQModal.hidden {
+  display: flex !important;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .modal-sheet {
