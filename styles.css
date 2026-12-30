@@ -628,6 +628,53 @@ html, body {
   color: var(--text-muted);
 }
 
+/* [harusayu-list-score-pill] 목록 카드 우측 점수 배지 + 직접씀 태그 */
+.entry-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.entry-card-head .entry-card-question {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.entry-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.entry-card-tag {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.entry-card-badges .top5-score-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+.entry-score-pill {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
 /* 2-2. 캘린더 뷰 (Day One 상하 스크롤 월별 구분 스타일) */
 .cal-scroll-panel {
   padding: 0 12px 24px;
@@ -1953,6 +2000,16 @@ body.kb-open .editor-bottom-bar {
   text-align: right;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.advice-truncated-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 /* ==================== AI 점수 배지 & 통계 TOP 5 ==================== */
