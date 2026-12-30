@@ -526,6 +526,22 @@
     });
   }
 
+  // [harusayu-list-score-pill] 목록 카드 우측 배지(직접씀 태그 + AI 평가 점수)
+  function getEntryAdviceScoreValue(advice) {
+    const raw = advice?.score;
+    if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+    return Math.round(n);
+  }
+
+  function buildEntryCardBadgesHtml(item) {
+    const score = getEntryAdviceScoreValue(item?.advice);
+    const isCustom = String(item?.category || '').trim() === '직접씀';
+    if (score === null && !isCustom) return '';
+    return `<div class="entry-card-badges">${isCustom ? '<span class="entry-card-tag">직접씀</span>' : ''}${score !== null ? `<span class="top5-score-pill entry-score-pill">${score}점</span>` : ''}</div>`;
+  }
+
   function renderListView() {
     const container = document.getElementById('listEntriesContainer');
     const allList = getSortedEntries();
@@ -586,6 +602,8 @@
         const dayStr = pad2(d.getDate());
         const timeStr = formatTimeKo(item.updatedAt || item.createdAt);
         const charLen = (item.answer || '').trim().length;
+        const badgesHtml = buildEntryCardBadgesHtml(item);
+        const categoryLabel = (item.category || '사유') === '직접씀' ? '' : ` · ${escapeHtml(item.category || '사유')}`;
         html += `
           <article class="entry-card" data-date="${escapeHtml(item.date)}">
             <div class="entry-date-badge">
@@ -593,9 +611,12 @@
               <span class="badge-day">${dayStr}</span>
             </div>
             <div class="entry-card-content">
-              <p class="entry-card-question">${escapeHtml(item.questionText || '')}</p>
+              <div class="entry-card-head">
+                <p class="entry-card-question">${escapeHtml(item.questionText || '')}</p>
+                ${badgesHtml}
+              </div>
               <p class="entry-card-answer">${escapeHtml(item.answer || '')}</p>
-              <div class="entry-card-meta">${timeStr ? timeStr + ' · ' : ''}${charLen}자 · ${escapeHtml(item.category || '사유')}</div>
+              <div class="entry-card-meta">${timeStr ? timeStr + ' · ' : ''}${charLen}자${categoryLabel}</div>
             </div>
           </article>
         `;
@@ -1164,7 +1185,10 @@
               <span class="badge-day">${pad2(d.getDate())}</span>
             </div>
             <div class="entry-card-content">
-              <p class="entry-card-question">${escapeHtml(item.date)} · ${escapeHtml(item.questionText || '')}</p>
+              <div class="entry-card-head">
+                <p class="entry-card-question">${escapeHtml(item.date)} · ${escapeHtml(item.questionText || '')}</p>
+                ${buildEntryCardBadgesHtml(item)}
+              </div>
               <p class="entry-card-answer">${escapeHtml(item.answer || '')}</p>
             </div>
           </article>
@@ -2352,6 +2376,7 @@
     if (block) {
       const err = new Error(`안전 필터로 차단됨 (${block})`);
       err.status = 400;
+      err.code = 'SAFETY_BLOCK';
       throw err;
     }
     return data;
@@ -2378,6 +2403,43 @@
     return usable.length ? usable : ordered;
   }
 
+  // 일부 구형 모델은 thinkingConfig · responseSchema · responseMimeType 를 거부(400)할 수 있다.
+  // 같은 모델에서 옵션을 하나씩 덜어낸 변형을 준비해 두었다가 400일 때만 순서대로 재시도한다.
+  function buildRelaxedGeminiPayloads(payload) {
+    const list = [payload];
+    const gc = payload?.generationConfig;
+    if (!gc) return list;
+    const cur = { ...gc };
+    if (cur.thinkingConfig) {
+      delete cur.thinkingConfig;
+      list.push({ ...payload, generationConfig: { ...cur } });
+    }
+    if (cur.responseSchema) {
+      delete cur.responseSchema;
+      list.push({ ...payload, generationConfig: { ...cur } });
+    }
+    if (cur.responseMimeType) {
+      delete cur.responseMimeType;
+      list.push({ ...payload, generationConfig: { ...cur } });
+    }
+    return list;
+  }
+
+  async function requestGeminiWithSchemaFallback(model, apiKey, payload, timeoutMs) {
+    const variants = buildRelaxedGeminiPayloads(payload);
+    let lastErr = null;
+    for (let i = 0; i < variants.length; i++) {
+      try {
+        return await requestGeminiEndpoint(model, apiKey, variants[i], timeoutMs);
+      } catch (err) {
+        lastErr = err;
+        const canRelax = err?.status === 400 && err?.code !== 'SAFETY_BLOCK' && i < variants.length - 1;
+        if (!canRelax) throw err;
+      }
+    }
+    throw lastErr;
+  }
+
   // 여러 모델을 순서대로 시도하되, 실패 원인별로 빠르게 다음 모델로 넘어감
   async function runWithModelFallback(apiKey, payload, { maxModels = 15, onTry } = {}) {
     const started = Date.now();
@@ -2389,7 +2451,7 @@
       if (remaining < 3000) break;
       if (onTry) onTry(model, attempts.length + 1);
       try {
-        const data = await requestGeminiEndpoint(model, apiKey, payload, Math.min(AI_PER_MODEL_TIMEOUT_MS, remaining));
+        const data = await requestGeminiWithSchemaFallback(model, apiKey, payload, Math.min(AI_PER_MODEL_TIMEOUT_MS, remaining));
         setPinnedModel(model);
         return { data, model, attempts };
       } catch (err) {
@@ -2460,37 +2522,166 @@
     return ADVICE_BREAKDOWN_ITEMS.reduce((sum, { key }) => sum + breakdown[key], 0);
   }
 
-  function parseAdviceJson(rawText) {
-    const cleaned = String(rawText || '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      try {
-        const obj = JSON.parse(cleaned.slice(start, end + 1));
-        if (obj && (obj.good || obj.improve || obj.rewrite)) {
-          const breakdown = normalizeAdviceBreakdown(obj.breakdown);
-          const rawScore = Number(obj.score);
-          // 4개 항목이 모두 유효하면 LLM 산술 오류를 막기 위해 코드에서 직접 합산한다.
-          const score = breakdown
-            ? sumAdviceBreakdown(breakdown)
-            : (Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : null);
-          const result = {
-            isAi: true,
-            score,
-            good: String(obj.good || ''),
-            improve: String(obj.improve || ''),
-            rewrite: String(obj.rewrite || '')
-          };
-          if (breakdown) result.breakdown = breakdown;
-          return result;
+  // [harusayu-advice-resilient-json] 잘리거나 따옴표가 깨진 JSON 문자열에서 필드 하나를 건져 올린다.
+  // - \" 처럼 정상 이스케이프는 해제하고, 문장 안의 이스케이프되지 않은 " 는 글자로 살린다.
+  // - 응답이 중간에 잘려 닫는 따옴표가 없으면 truncated=true 로 알려 준다.
+  function extractAdviceStringField(text, key) {
+    const re = new RegExp(`"${key}"\\s*:\\s*"`);
+    const m = re.exec(text);
+    if (!m) return null;
+    let i = m.index + m[0].length;
+    let out = '';
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '\\') {
+        const nx = text[i + 1];
+        if (nx === undefined) { i = text.length; break; }
+        if (nx === 'n') out += '\n';
+        else if (nx === 't') out += '\t';
+        else if (nx === 'u' && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6))) {
+          out += String.fromCharCode(parseInt(text.slice(i + 2, i + 6), 16));
+          i += 6;
+          continue;
+        } else if (nx !== 'r') out += nx;
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        // 진짜 닫는 따옴표인지 판단: 뒤가 텍스트 끝 · '}' 이거나, ',' 뒤에 JSON 속성/값이 이어질 때만 닫는다.
+        const rest = text.slice(i + 1);
+        const ws = (rest.match(/^\s*/) || [''])[0].length;
+        const after = rest.slice(ws);
+        let closes = false;
+        if (after === '') closes = true;
+        else if (after[0] === '}') closes = true;
+        else if (after[0] === ',') {
+          const afterComma = after.slice(1).replace(/^\s+/, '');
+          closes = afterComma === '' || /^(?:"|\{|\}|\[|-?\d|true|false|null)/.test(afterComma);
         }
-      } catch {}
+        if (closes) return { value: out, truncated: false };
+        out += '"';
+        i++;
+        continue;
+      }
+      if (ch === '\n' || ch === '\r') { out += ' '; i++; continue; }
+      out += ch;
+      i++;
     }
-    if (cleaned.length > 0) {
-      return { isAi: true, score: null, good: cleaned, improve: '', rewrite: '' };
-    }
-    throw new Error('AI 응답이 비어 있습니다.');
+    return { value: out, truncated: true };
   }
+
+  function parseAdviceJson(rawText, meta = {}) {
+    const cleaned = String(rawText || '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+    if (!cleaned) throw new Error('AI 응답이 비어 있습니다.');
+    const finishReason = String(meta?.finishReason || '').toUpperCase();
+    const looksLikeJson = cleaned.startsWith('{') || /"(breakdown|good|improve|rewrite|score)"\s*:/.test(cleaned);
+
+    const fromObject = (obj) => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+      if (!(obj.good || obj.improve || obj.rewrite)) return null;
+      const breakdown = normalizeAdviceBreakdown(obj.breakdown);
+      const hasRawScore = obj.score !== undefined && obj.score !== null && obj.score !== '' && typeof obj.score !== 'boolean';
+      const rawScore = Number(obj.score);
+      // 4개 항목이 모두 유효하면 LLM 산술 오류를 막기 위해 코드에서 직접 합산한다.
+      const score = breakdown
+        ? sumAdviceBreakdown(breakdown)
+        : (hasRawScore && Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : null);
+      const result = {
+        isAi: true,
+        score,
+        good: String(obj.good || ''),
+        improve: String(obj.improve || ''),
+        rewrite: String(obj.rewrite || '')
+      };
+      if (breakdown) result.breakdown = breakdown;
+      return result;
+    };
+
+    if (looksLikeJson) {
+      // 1) 정상 JSON 우선 — 전체 문자열 → 첫 '{' ~ 마지막 '}' 구간 (중첩 중괄호 때문에 잘못 자르지 않도록)
+      const start = cleaned.indexOf('{');
+      const end = cleaned.lastIndexOf('}');
+      const candidates = [cleaned];
+      if (start !== -1 && end > start) candidates.push(cleaned.slice(start, end + 1));
+      for (const candidate of candidates) {
+        try {
+          const res = fromObject(JSON.parse(candidate));
+          if (res) return res;
+        } catch {}
+      }
+
+      // 2) JSON.parse 실패(MAX_TOKENS 잘림 · 따옴표 미이스케이프) → 필드별 정규식 복구.
+      //    생 JSON 텍스트를 good에 그대로 넣어 화면에 노출하는 일은 절대 없다.
+      const pickNum = (key) => {
+        const m = new RegExp(`"${key}"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)`).exec(cleaned);
+        return m ? Number(m[1]) : null;
+      };
+      const nums = { sincerity: pickNum('sincerity'), depth: pickNum('depth'), expression: pickNum('expression'), relevance: pickNum('relevance') };
+      let breakdown = null;
+      if (Object.values(nums).every((n) => typeof n === 'number' && Number.isFinite(n))) {
+        breakdown = normalizeAdviceBreakdown(nums);
+      }
+      const finishCut = (field) => {
+        if (!field) return '';
+        if (field.truncated) {
+          const t = field.value.replace(/[\s\\]+$/, '');
+          if (!t) return '';
+          return /[…\.!?]$/.test(t) ? t : `${t}…`;
+        }
+        return field.value.trim();
+      };
+      const goodF = extractAdviceStringField(cleaned, 'good');
+      const improveF = extractAdviceStringField(cleaned, 'improve');
+      const rewriteF = extractAdviceStringField(cleaned, 'rewrite');
+      const good = finishCut(goodF);
+      const improve = finishCut(improveF);
+      const rewrite = finishCut(rewriteF);
+      const scoreNum = pickNum('score');
+      const score = breakdown
+        ? sumAdviceBreakdown(breakdown)
+        : (scoreNum !== null ? Math.min(100, Math.max(0, Math.round(scoreNum))) : null);
+
+      if (good || improve || rewrite || breakdown || score !== null) {
+        const result = { isAi: true, score, good, improve, rewrite };
+        if (breakdown) result.breakdown = breakdown;
+        const anyTruncated = [goodF, improveF, rewriteF].some((f) => f && f.truncated) || finishReason === 'MAX_TOKENS';
+        if (anyTruncated) result.truncated = true;
+        return result;
+      }
+
+      // 3) JSON 형태인데 건질 수 있는 필드가 하나도 없음 → 생 JSON 대신 친절한 한국어 안내 오류
+      const err = new Error("AI 응답이 중간에 끊겼어요. '다시 조언 받기'를 한 번 더 눌러 주세요.");
+      err.kind = 'truncated';
+      throw err;
+    }
+
+    // 4) JSON이 아닌 순수 조언 텍스트(구형 응답 등) → 기존처럼 plaintext 조언으로 표시
+    return { isAi: true, score: null, good: cleaned, improve: '', rewrite: '' };
+  }
+
+  // Gemini 구조화 출력 스키마 — 4항목 점수 + 총점 + 3개 조언 문자열
+  const ADVICE_RESPONSE_SCHEMA = {
+    type: 'object',
+    properties: {
+      breakdown: {
+        type: 'object',
+        properties: {
+          sincerity: { type: 'integer' },
+          depth: { type: 'integer' },
+          expression: { type: 'integer' },
+          relevance: { type: 'integer' }
+        },
+        required: ['sincerity', 'depth', 'expression', 'relevance'],
+        propertyOrdering: ['sincerity', 'depth', 'expression', 'relevance']
+      },
+      score: { type: 'integer' },
+      good: { type: 'string' },
+      improve: { type: 'string' },
+      rewrite: { type: 'string' }
+    },
+    required: ['breakdown', 'score', 'good', 'improve', 'rewrite'],
+    propertyOrdering: ['breakdown', 'score', 'good', 'improve', 'rewrite']
+  };
 
   async function callGeminiAdvice(question, answer, apiKey, onTry) {
     const cleanKey = String(apiKey || '').replace(/\s+/g, '');
@@ -2499,6 +2690,7 @@
       '사용자가 하루에 하나씩 가벼운 철학적 질문에 답하며 글쓰기 연습을 하고 있습니다.',
       '아래 질문과 사용자의 글을 꼼꼼히 읽고, 반드시 이 글의 실제 내용과 문장을 근거로 한국어 조언과 4개 항목별 점수를 작성하세요.',
       '일반론이나 다른 글에도 해당될 법한 말은 피하고, 사용자의 표현을 직접 인용해 짚어 주세요.',
+      '문장을 인용할 때는 큰따옴표(") 대신 한국어 낫표(「 」)나 작은따옴표(\' \')를 쓰세요. 큰따옴표가 꼭 필요하면 JSON 문자열 규칙대로 \\" 처럼 이스케이프하세요.',
       '',
       `[오늘의 질문] ${question}`,
       `[사용자의 글] ${answer}`,
@@ -2534,7 +2726,7 @@
       '  "score": <위 네 항목 점수의 합, 0~100 정수>,',
       '  "good": "이 글에서 좋았던 점 — 실제 문장/표현을 인용하며 2~3문장",',
       '  "improve": "보완하거나 더 펼쳐보면 좋을 부분 — 구체적으로 2~3문장",',
-      '  "rewrite": "원문 문장 1~2개를 골라 \\"원문\\" → \\"수정 제안\\" 형식으로 보여주고 이유를 한 문장"',
+      '  "rewrite": "원문 문장 1~2개를 골라 「원문」 → 「수정 제안」 형식으로 보여주고 이유를 한 문장"',
       '}'
     ].join('\n');
 
@@ -2542,11 +2734,18 @@
       cleanKey,
       {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 4096,
+          responseMimeType: 'application/json',
+          responseSchema: ADVICE_RESPONSE_SCHEMA,
+          thinkingConfig: { thinkingBudget: 1024 }
+        }
       },
       { onTry }
     );
-    const parsed = parseAdviceJson(extractGeminiText(data));
+    const finishReason = data?.candidates?.[0]?.finishReason || '';
+    const parsed = parseAdviceJson(extractGeminiText(data), { finishReason });
     parsed.model = model;
     return parsed;
   }
@@ -2607,6 +2806,7 @@
       ${hasStructured ? section('👍 좋았던 점', result.good) : section('✨ AI 조언', result.good)}
       ${section('💡 보완하면 좋을 점', result.improve)}
       ${section('✍️ 이런 표현은 어떨까요?', result.rewrite)}
+      ${result.truncated ? `<p class="advice-truncated-note">⚠️ 응답이 중간에 끊겨 받은 부분까지 표시했어요. 전체 조언이 필요하면 아래 <b>다시 조언 받기</b>를 눌러 주세요.</p>` : ''}
       ${result.model ? `<p class="advice-model-note">모델: ${escapeHtml(result.model)}</p>` : ''}
     `;
   }
@@ -2624,6 +2824,9 @@
     } else if (err?.kind === 'quota') {
       title = '오늘 무료 사용량을 모두 썼어요';
       desc = 'Gemini 무료 키는 모델별로 하루/분당 사용 한도가 있어요. 잠시 후(분당 한도) 또는 내일(일일 한도) 다시 시도해 주세요.';
+    } else if (err?.kind === 'truncated') {
+      title = 'AI 응답이 중간에 끊겼어요';
+      desc = "응답이 완성되지 않았어요. 잠시 후 아래 <b>다시 조언 받기</b>를 한 번 더 눌러 주세요.";
     }
     const attempts = Array.isArray(err?.attempts) ? err.attempts : [];
     const detail = attempts.length
@@ -2650,7 +2853,7 @@
 
   function getSavedAdvice(dateKey) {
     const fromEntry = entries[dateKey]?.advice;
-    if (fromEntry && fromEntry.isAi && (fromEntry.good || fromEntry.rewrite)) return fromEntry;
+    if (fromEntry && fromEntry.isAi && (fromEntry.good || fromEntry.improve || fromEntry.rewrite)) return fromEntry;
     const cached = loadJSON(STORAGE_ADVICE_CACHE_KEY, null);
     if (cached && cached.date === dateKey && cached.advice && cached.advice.isAi) return cached.advice;
     return null;
@@ -2937,6 +3140,7 @@
       ${hasStructured ? section('👍 좋았던 점', result.good) : section('✨ AI 조언', result.good)}
       ${section('💡 보완하면 좋을 점', result.improve)}
       ${section('✍️ 이런 표현은 어떨까요?', result.rewrite)}
+      ${result.truncated ? `<p class="advice-truncated-note">⚠️ 응답이 중간에 끊겨 받은 부분까지 표시했어요. 전체 조언이 필요하면 <b>다시 조언 받기</b>를 눌러 주세요.</p>` : ''}
       ${result.model ? `<p class="advice-model-note">모델: ${escapeHtml(result.model)}</p>` : ''}
     `;
   }
