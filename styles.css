@@ -2011,6 +2011,68 @@ body.kb-open .editor-bottom-bar {
   background: linear-gradient(90deg, #38B6FF, #1989CF);
 }
 
+/* 항목별 미니 점수 바 (2×2) */
+.advice-breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px 14px;
+  margin-top: 3px;
+  padding-top: 11px;
+  border-top: 1px dashed var(--border);
+}
+
+.advice-breakdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.advice-breakdown-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.advice-breakdown-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.advice-breakdown-score {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary-dark);
+  letter-spacing: -0.2px;
+  flex-shrink: 0;
+}
+
+.advice-breakdown-score small {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: 1px;
+}
+
+.advice-breakdown-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.advice-breakdown-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38B6FF, #1989CF);
+}
+
 .stat-avg-row {
   margin-top: 10px;
   padding: 10px 12px;
