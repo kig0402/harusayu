@@ -3831,6 +3831,237 @@
   }
   /* [harusayu-draft-import] 끝 */
 
+  // ---------------- [haru-sayu-auto-backup] 매월 1일 자동 백업 ----------------
+  // 앱을 열거나 포그라운드로 돌아왔을 때, Asia/Seoul 기준 이번 달(YYYY-MM) 자동 백업이 아직 없으면
+  // Download/Harusayu/harusayu-latest-backup.json 을 안드로이드 브리지(MediaStore)로 조용히 1회 덮어쓴다.
+  // 실제 기록(답이 있는 일기)이 1건 이상일 때만 실행 — 빈 세션·샘플 데이터로 기존 백업을 덮어쓰지 않는다.
+  const AUTO_BACKUP_FILE = 'harusayu-latest-backup.json';
+  const AUTO_BACKUP_DIR = 'Download/Harusayu';
+  const AUTO_BACKUP_MONTH_KEY = 'harusayu-lastAutoBackupMonth-v1';
+  const AUTO_BACKUP_ON_KEY = 'harusayu-auto-backup-on-v1';
+  const AUTO_BACKUP_LAST_KEY = 'harusayu-last-auto-backup-v1';
+  const AUTO_BACKUP_CHUNK = 49152; // 3의 배수(UTF-8 바이트) — 청크마다 base64 패딩 없이 분할
+  let autoBackupBusy = false;
+
+  function autoBackupSeoulParts(d) {
+    const t = d || new Date();
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).formatToParts(t);
+      const o = {};
+      parts.forEach((p) => { if (p.type !== 'literal') o[p.type] = p.value; });
+      if (o.hour === '24') o.hour = '00';
+      return o;
+    } catch (_) {
+      const x = new Date(t.getTime() + 9 * 3600 * 1000);
+      const p = (n) => String(n).padStart(2, '0');
+      return { year: String(x.getUTCFullYear()), month: p(x.getUTCMonth() + 1), day: p(x.getUTCDate()), hour: p(x.getUTCHours()), minute: p(x.getUTCMinutes()) };
+    }
+  }
+  function autoBackupSeoulYM(d) { const p = autoBackupSeoulParts(d); return `${p.year}-${p.month}`; }
+  function autoBackupSeoulLabel(iso) {
+    const t = iso ? new Date(iso) : new Date();
+    if (Number.isNaN(t.getTime())) return '';
+    const p = autoBackupSeoulParts(t);
+    return `${p.year}.${p.month}.${p.day} ${p.hour}:${p.minute}`;
+  }
+  function autoBackupEnabled() { try { return localStorage.getItem(AUTO_BACKUP_ON_KEY) !== 'false'; } catch (_) { return true; } }
+  function setAutoBackupEnabled(on) { try { localStorage.setItem(AUTO_BACKUP_ON_KEY, on ? 'true' : 'false'); } catch (_) {} }
+  function autoBackupLast() {
+    try { const v = JSON.parse(localStorage.getItem(AUTO_BACKUP_LAST_KEY) || 'null'); return (v && typeof v === 'object') ? v : null; } catch (_) { return null; }
+  }
+  function autoBackupLastMonth() { try { return localStorage.getItem(AUTO_BACKUP_MONTH_KEY) || ''; } catch (_) { return ''; } }
+
+  function buildAutoBackupPayload() {
+    return { app: 'harusayu', exportedAt: new Date().toISOString(), entries, settings };
+  }
+
+  /* 실제 기록 수 — 답이 있는 일기만 센다. 빈 세션은 0 → 자동 백업 차단 */
+  function autoBackupRecordCount() {
+    let n = 0;
+    Object.keys(entries || {}).forEach((k) => {
+      const e = entries[k];
+      if (e && typeof e.answer === 'string' && e.answer.trim()) n++;
+    });
+    return n;
+  }
+
+  function autoBackupBridge() {
+    const nb = window.HaruSayuAndroid;
+    if (!nb) return null;
+    if (typeof nb.startBackupOverwrite !== 'function') return null;
+    if (typeof nb.appendBackupChunk !== 'function') return null;
+    if (typeof nb.finishBackupOverwrite !== 'function') return null;
+    return nb;
+  }
+  function bytesToBase64(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, u8.subarray(i, Math.min(u8.length, i + 0x8000)));
+    }
+    return btoa(s);
+  }
+  function writeNativeBackupJson(nb, fileName, jsonStr) {
+    let token = '';
+    try {
+      const bytes = new TextEncoder().encode(jsonStr);
+      token = nb.startBackupOverwrite(fileName, 'application/json');
+      if (!token) return false;
+      for (let i = 0; i < bytes.length; i += AUTO_BACKUP_CHUNK) {
+        const part = bytes.subarray(i, Math.min(bytes.length, i + AUTO_BACKUP_CHUNK));
+        if (!nb.appendBackupChunk(token, bytesToBase64(part))) {
+          try { if (nb.abortBackupOverwrite) nb.abortBackupOverwrite(token); } catch (_) {}
+          return false;
+        }
+      }
+      return !!nb.finishBackupOverwrite(token);
+    } catch (_) {
+      try { if (token && nb.abortBackupOverwrite) nb.abortBackupOverwrite(token); } catch (_) {}
+      return false;
+    }
+  }
+
+  /* 네이티브 덮어쓰기 백업 실행 (trigger: 'monthly' | 'manual') */
+  function runAutoBackup(trigger) {
+    if (autoBackupBusy) return false;
+    const nb = autoBackupBridge();
+    if (!nb) return false;
+    const records = autoBackupRecordCount();
+    if (!records) return false;
+    autoBackupBusy = true;
+    try {
+      const jsonStr = JSON.stringify(buildAutoBackupPayload(), null, 2);
+      const ok = writeNativeBackupJson(nb, AUTO_BACKUP_FILE, jsonStr);
+      if (!ok) {
+        if (trigger !== 'monthly') showToast('백업 파일을 저장하지 못했어요 · 저장 공간을 확인해 주세요');
+        return false;
+      }
+      const nowIso = new Date().toISOString();
+      const ym = autoBackupSeoulYM();
+      if (trigger === 'monthly') { try { localStorage.setItem(AUTO_BACKUP_MONTH_KEY, ym); } catch (_) {} }
+      try {
+        localStorage.setItem(AUTO_BACKUP_LAST_KEY, JSON.stringify({
+          at: nowIso, ym, trigger, path: `${AUTO_BACKUP_DIR}/${AUTO_BACKUP_FILE}`, records, bytes: jsonStr.length
+        }));
+      } catch (_) {}
+      showToast(`${trigger === 'monthly' ? '매월 1일 자동 백업 완료' : 'JSON 덮어쓰기 백업 완료'} · ${AUTO_BACKUP_DIR}/${AUTO_BACKUP_FILE}`);
+      refreshAutoBackupUI();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      autoBackupBusy = false;
+    }
+  }
+
+  function autoBackupDue() {
+    if (!autoBackupEnabled()) return false;
+    if (!autoBackupBridge()) return false;
+    if (!autoBackupRecordCount()) return false;
+    return autoBackupLastMonth() !== autoBackupSeoulYM();
+  }
+  function maybeRunAutoBackup() {
+    if (!autoBackupDue()) return false;
+    return runAutoBackup('monthly');
+  }
+
+  /* 수동 1탭: 지금 JSON 덮어쓰기 백업 (브리지 없는 웹/구 APK는 일반 다운로드로 폴백) */
+  function runManualAutoBackup() {
+    const records = autoBackupRecordCount();
+    if (!records) { showToast('백업할 기록이 없어요'); return false; }
+    if (autoBackupBridge()) return runAutoBackup('manual');
+    try {
+      const jsonStr = JSON.stringify(buildAutoBackupPayload(), null, 2);
+      // 구 APK(새 덮어쓰기 브리지 없음): 기존 saveToDownloads 로 내려받기
+      if (window.HaruSayuAndroid && typeof window.HaruSayuAndroid.saveToDownloads === 'function') {
+        const result = window.HaruSayuAndroid.saveToDownloads(AUTO_BACKUP_FILE, jsonStr);
+        showToast(result === 'ok' ? `다운로드 폴더에 저장했어요: ${AUTO_BACKUP_FILE}` : `저장 실패: ${result}`);
+        return result === 'ok';
+      }
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = AUTO_BACKUP_FILE;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`JSON 백업 다운로드 · ${AUTO_BACKUP_FILE}`);
+      return true;
+    } catch (_) {
+      showToast('백업 파일을 만들지 못했어요');
+      return false;
+    }
+  }
+
+  function autoBackupLastLine() {
+    const last = autoBackupLast();
+    if (!last || !last.at) return '아직 자동 백업 기록이 없어요';
+    return `최근 백업: ${autoBackupSeoulLabel(last.at)} (${last.trigger === 'monthly' ? '자동' : '수동'}) · ${last.path || (AUTO_BACKUP_DIR + '/' + AUTO_BACKUP_FILE)}${last.records ? ` · 기록 ${last.records}건` : ''}`;
+  }
+
+  function refreshAutoBackupUI() {
+    try {
+      const on = autoBackupEnabled();
+      const label = document.getElementById('autoBackupStateLabel');
+      if (label) label.textContent = on ? '매월 자동 백업 ON' : '매월 자동 백업 OFF';
+      document.querySelectorAll('#autoBackupControl button').forEach((btn) => {
+        btn.classList.toggle('active', (btn.dataset.autoBackupOn === 'on') === on);
+      });
+      const desc = document.getElementById('autoBackupDesc');
+      if (desc) {
+        desc.textContent = autoBackupBridge()
+          ? '앱을 열면 그 달 첫 실행 때 Download/Harusayu/harusayu-latest-backup.json 파일을 자동으로 덮어써요. (실제 기록이 있을 때만)'
+          : '매월 자동 백업은 하루사유 안드로이드 앱 최신 APK에서 동작해요 · 아래 버튼은 지금 JSON 파일을 내려받아요';
+      }
+      const lastEl = document.getElementById('autoBackupLast');
+      if (lastEl) lastEl.textContent = autoBackupLastLine();
+    } catch (_) {}
+  }
+
+  function initAutoBackupUI() {
+    try {
+      const control = document.getElementById('autoBackupControl');
+      if (control && !control.dataset.bound) {
+        control.dataset.bound = '1';
+        control.querySelectorAll('button[data-auto-backup-on]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const on = btn.dataset.autoBackupOn === 'on';
+            setAutoBackupEnabled(on);
+            refreshAutoBackupUI();
+            if (on) {
+              const ran = maybeRunAutoBackup();
+              if (!ran) showToast(autoBackupBridge() ? '매월 1일 자동 백업을 켰어요' : '매월 자동 백업은 안드로이드 앱 최신 APK에서 동작해요');
+            } else {
+              showToast('매월 1일 자동 백업을 껐어요');
+            }
+          });
+        });
+      }
+      const nowBtn = document.getElementById('btnAutoBackupNow');
+      if (nowBtn && !nowBtn.dataset.bound) {
+        nowBtn.dataset.bound = '1';
+        nowBtn.addEventListener('click', () => runManualAutoBackup());
+      }
+      refreshAutoBackupUI();
+    } catch (_) {}
+  }
+
+  window.__haruSayuOnAutoBackupResult = function () { try { refreshAutoBackupUI(); } catch (_) {} };
+
+  /* 자동 트리거: 앱 실행 후 · 포그라운드 복귀 시 · 화면이 보이는 동안 주기적으로 확인(데이터가 늦게 와도 잡도록) */
+  function scheduleAutoBackupTriggers() {
+    const kick = () => { try { maybeRunAutoBackup(); } catch (_) {} };
+    setTimeout(kick, 1500);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(kick, 700); });
+    window.addEventListener('focus', () => { setTimeout(kick, 700); });
+    setInterval(() => { if (!document.hidden) kick(); }, 20000);
+  }
+  /* [haru-sayu-auto-backup] 끝 */
+
   // ---------------- 초기화 ----------------
   function init() {
     applySettingsToDOM();
@@ -3847,6 +4078,8 @@
     initHaruSayuBackNavigation();
     applyDraftImportFromUrl();
     initFirebase();
+    initAutoBackupUI();
+    scheduleAutoBackupTriggers();
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

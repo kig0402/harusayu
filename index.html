@@ -11,13 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=1.8.5" />
+  <link rel="stylesheet" href="styles.css?v=1.8.6" />
   <!-- Firebase SDK (하루투두와 동일 프로젝트 공유) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="questions.js?v=1.8.5" defer></script>
-  <script src="app.js?v=1.8.5" defer></script>
+  <script src="questions.js?v=1.8.6" defer></script>
+  <script src="app.js?v=1.8.6" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -354,6 +354,25 @@
                 <span>최신 APK 다운로드</span>
                 <span>↓</span>
               </a>
+            </div>
+          </div>
+
+          <!-- 매월 1일 자동 백업 -->
+          <div class="settings-card" id="autoBackupCard">
+            <h3 class="settings-card-title">매월 1일 자동 백업</h3>
+            <div class="settings-row">
+              <span id="autoBackupStateLabel">매월 자동 백업 ON</span>
+              <div class="segmented-control" id="autoBackupControl">
+                <button type="button" data-auto-backup-on="on" class="active">ON</button>
+                <button type="button" data-auto-backup-on="off">OFF</button>
+              </div>
+            </div>
+            <p id="autoBackupDesc" class="settings-desc">
+              앱을 열면 그 달 첫 실행 때 Download/Harusayu/harusayu-latest-backup.json 파일을 자동으로 덮어써요. (실제 기록이 있을 때만)
+            </p>
+            <p id="autoBackupLast" class="settings-desc">아직 자동 백업 기록이 없어요</p>
+            <div class="settings-btn-row">
+              <button id="btnAutoBackupNow" class="btn-primary-sm" type="button">지금 JSON 덮어쓰기 백업</button>
             </div>
           </div>
 
